@@ -2,14 +2,14 @@ import { STATUS_CODES } from "../constants";
 import { userRepository } from "../repositories";
 import type { Response, UserDocument, UserEntity } from "../types";
 import { excludePassword } from "../utils/excludePassword";
-import { generateToken } from "../utils/token";
 import { cloudinary } from "../config";
+import sessionService, { type AuthTokens } from "./session.service";
 
 class AuthService {
   public register = async (
     payload: Pick<UserEntity, "username" | "email" | "password">
   ): Promise<
-    Response<{ user: Omit<UserEntity, "password">; token: string }>
+    Response<{ user: Omit<UserEntity, "password"> } & AuthTokens>
   > => {
     try {
       const userExists = await userRepository.findUser({
@@ -24,7 +24,7 @@ class AuthService {
 
       const user = await userRepository.createUser(payload);
 
-      const token = generateToken(user._id);
+      const tokens = await sessionService.issueTokens(user._id);
 
       return {
         success: true,
@@ -32,7 +32,7 @@ class AuthService {
         message: "User created successfully",
         data: {
           user,
-          token,
+          ...tokens,
         },
       };
     } catch (error) {
@@ -43,7 +43,7 @@ class AuthService {
   public login = async (
     payload: Pick<UserEntity, "email" | "password">
   ): Promise<
-    Response<{ user: Omit<UserEntity, "password">; token: string }>
+    Response<{ user: Omit<UserEntity, "password"> } & AuthTokens>
   > => {
     try {
       if (!payload.email || !payload.password) {
@@ -75,7 +75,7 @@ class AuthService {
           statusCode: STATUS_CODES.UNAUTHORIZED,
         };
 
-      const token = generateToken(user._id);
+      const tokens = await sessionService.issueTokens(user._id);
 
       return {
         success: true,
@@ -83,12 +83,53 @@ class AuthService {
         message: "Login successful",
         data: {
           user: excludePassword(user),
-          token,
+          ...tokens,
         },
       };
     } catch (error) {
       throw error;
     }
+  };
+
+  public refresh = async (
+    refreshToken: unknown
+  ): Promise<Response<AuthTokens>> => {
+    if (typeof refreshToken !== "string" || !refreshToken)
+      return {
+        success: false,
+        message: "Refresh token is required",
+        statusCode: STATUS_CODES.BAD_REQUEST,
+      };
+
+    const result = await sessionService.refresh(refreshToken);
+
+    if (!result.ok)
+      return {
+        success: false,
+        message:
+          result.reason === "rotated"
+            ? "Refresh token already used"
+            : "Session expired, please log in again",
+        statusCode: STATUS_CODES.UNAUTHORIZED,
+      };
+
+    return {
+      success: true,
+      statusCode: STATUS_CODES.OK,
+      message: "Token refreshed",
+      data: result.tokens,
+    };
+  };
+
+  public logout = async (refreshToken: unknown): Promise<Response<null>> => {
+    if (typeof refreshToken === "string" && refreshToken)
+      await sessionService.revoke(refreshToken);
+
+    return {
+      success: true,
+      statusCode: STATUS_CODES.OK,
+      message: "Logged out",
+    };
   };
 
   public getMe = async (
@@ -185,7 +226,7 @@ class AuthService {
   public changePassword = async (
     payload: { currentPassword: string; newPassword: string },
     userId: string
-  ): Promise<Response<{ user: Omit<UserEntity, "password"> }>> => {
+  ): Promise<Response<AuthTokens>> => {
     try {
       const { currentPassword, newPassword } = payload;
 
@@ -218,10 +259,15 @@ class AuthService {
       user.password = newPassword;
       await user.save();
 
+      // Sign out every other device, then keep this one signed in.
+      await sessionService.revokeAllForUser(userId);
+      const tokens = await sessionService.issueTokens(userId);
+
       return {
         success: true,
         statusCode: STATUS_CODES.OK,
         message: "Password changed successfully",
+        data: tokens,
       };
     } catch (error) {
       throw error;

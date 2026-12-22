@@ -10,7 +10,7 @@ import { ENVIRONMENTS } from "../constants";
  */
 export const generateToken = (
   id: string | Types.ObjectId,
-  expiresIn = ENVIRONMENTS.JWT_EXPIRES_IN
+  expiresIn = ENVIRONMENTS.ACCESS_TOKEN_EXPIRES_IN
 ): string =>
   jwt.sign({ id }, ENVIRONMENTS.JWT_SECRET as string, {
     expiresIn: expiresIn as SignOptions["expiresIn"],

@@ -9,6 +9,9 @@ const authRouter = Router();
 // Public routes
 authRouter.post("/register", registerValidation, authController.register);
 authRouter.post("/login", loginValidation, authController.login);
+// Work with an expired access token, so they stay public
+authRouter.post("/refresh", authController.refresh);
+authRouter.post("/logout", authController.logout);
 
 // Protected routes
 authRouter.use(protectedRoute);

@@ -10,7 +10,7 @@ It handles authentication, document uploads/parsing, AI interactions (Gemini), q
 - **Runtime**: Bun (v1.2.x)
 - **Framework**: Express
 - **Database**: MongoDB (via Mongoose)
-- **Auth**: JWT
+- **Auth**: short-lived JWT access token + rotating refresh token (stored hashed in MongoDB, reuse detection)
 - **AI**: Google Gemini
 - **File Storage**: Cloudinary + local uploads
 
@@ -32,7 +32,8 @@ Create a `.env` file in the `ai-learning-assistant-be` directory based on the te
 ```bash
 MONGO_URI=your-mongodb-connection-string
 JWT_SECRET=your-jwt-secret
-JWT_EXPIRES_IN=7d
+ACCESS_TOKEN_EXPIRES_IN=15m
+REFRESH_TOKEN_TTL_DAYS=7
 NODE_ENV=development
 MAX_FILE_SIZE=5242880
 GEMINI_API_KEY=your-gemini-api-key

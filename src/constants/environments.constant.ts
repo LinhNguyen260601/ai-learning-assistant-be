@@ -9,7 +9,9 @@ export const ENVIRONMENTS = {
   MONGO_URI: process.env.MONGO_URI,
 
   JWT_SECRET: process.env.JWT_SECRET,
-  JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || "7d",
+  // Short-lived access token; the client renews it with the refresh token.
+  ACCESS_TOKEN_EXPIRES_IN: process.env.ACCESS_TOKEN_EXPIRES_IN || "15m",
+  REFRESH_TOKEN_TTL_DAYS: parseInt(process.env.REFRESH_TOKEN_TTL_DAYS!) || 7,
 
   MAX_FILE_SIZE: parseInt(process.env.MAX_FILE_SIZE!) || 10485760,
 
