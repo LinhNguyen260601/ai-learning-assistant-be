@@ -13,6 +13,16 @@ class AuthController {
     res.status(response.statusCode).json(response);
   });
 
+  public refresh = tryCatch(async (req: Request, res: Response) => {
+    const response = await authService.refresh(req.body?.refreshToken);
+    res.status(response.statusCode).json(response);
+  });
+
+  public logout = tryCatch(async (req: Request, res: Response) => {
+    const response = await authService.logout(req.body?.refreshToken);
+    res.status(response.statusCode).json(response);
+  });
+
   public getMe = tryCatch(async (req: Request, res: Response) => {
     const response = await authService.getMe(req.user?._id as string);
     res.status(response.statusCode).json(response);
