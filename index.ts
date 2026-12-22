@@ -6,6 +6,7 @@ import cors from "cors";
 import { errorHandler, notFoundHandler } from "./src/middleware";
 import { ENVIRONMENTS } from "./src/constants";
 import { connectDB } from "./src/config";
+import { isAllowedOrigin } from "./src/config/cors.config";
 import router from "./src/routes";
 
 // ES6 modle __dirname alternative
@@ -19,18 +20,11 @@ const app = express();
 connectDB();
 
 // CORS middleware
-const allowedOrigins = [
-  "http://localhost:3000",
-  "http://localhost:5173",
-  "https://ai-learning-assistant-be.onrender.com",
-  "https://ai-learning-assistant-fe.vercel.app",
-];
-
 app.use(
   cors({
     origin: (origin, cb) => {
       if (!origin) return cb(null, true);
-      if (allowedOrigins.includes(origin)) return cb(null, true);
+      if (isAllowedOrigin(origin)) return cb(null, true);
       cb(new Error("CORS blocked"));
     },
     credentials: true,
