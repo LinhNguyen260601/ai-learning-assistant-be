@@ -58,6 +58,8 @@ Check `index.ts` if you need to change the port.
 ## Scripts
 
 - **Start (dev)**: `bun run index.ts`
+- **Start (production)**: `npm start` bundles the code into `dist/` and runs it with plain Node. `tsx` needs about 600 MB to read a PDF, more than Render's free 512 MB.
+- **Test**: `npm test`
 - **Install deps**: `bun install`
 
 ---
