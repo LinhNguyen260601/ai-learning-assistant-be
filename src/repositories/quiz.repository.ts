@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { Quiz } from "../models";
 import type { CreateQuizDTO, QuizEntity } from "../types";
+import { getQuizScore } from "../utils/quizAnswers";
 
 class QuizRepository {
   public createQuiz = async (payload: CreateQuizDTO): Promise<QuizEntity> => {
@@ -29,7 +30,10 @@ class QuizRepository {
       .populate("documentId", "title fileName")
       .sort({ createdAt: -1 })
       .lean();
-    return quizzes as QuizEntity[];
+    return (quizzes as QuizEntity[]).map((quiz) => ({
+      ...quiz,
+      score: getQuizScore(quiz),
+    }));
   };
 
   public deleteByDocumentId = async (

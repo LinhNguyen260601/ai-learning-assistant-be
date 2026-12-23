@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { STATUS_CODES } from "../constants";
 import { documentRepository, quizRepository } from "../repositories";
 import type { QuizEntity, Response } from "../types";
+import { findCorrectOption, getQuizScore, isAnswerCorrect } from "../utils";
 
 class QuizService {
   public getQuizzes = async (
@@ -115,7 +116,7 @@ class QuizService {
 
         if (questionIndex < quiz.questions.length) {
           const question = quiz.questions[questionIndex];
-          const isCorrect = selectedAnswer === question.correctAnswer;
+          const isCorrect = isAnswerCorrect(question, selectedAnswer);
 
           if (isCorrect) correctCount++;
 
@@ -216,9 +217,12 @@ class QuizService {
           questionIndex: index,
           question: question.question,
           options: question.options,
-          correctAnswer: question.correctAnswer,
+          correctAnswer:
+            findCorrectOption(question.correctAnswer, question.options) ??
+            question.correctAnswer,
           selectedAnswer: userAnswer?.selectedAnswer,
-          isCorrect: userAnswer?.isCorrect,
+          isCorrect:
+            userAnswer && isAnswerCorrect(question, userAnswer.selectedAnswer),
           explanation: question.explanation,
         };
       });
@@ -235,7 +239,7 @@ class QuizService {
               id: quiz.documentId,
               title: document?.title ?? "",
             },
-            score: quiz.score,
+            score: getQuizScore(quiz),
             totalQuestions: quiz.totalQuestions,
             completedAt: quiz.completedAt,
           },
