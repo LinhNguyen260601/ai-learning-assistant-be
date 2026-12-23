@@ -217,8 +217,6 @@ export const chatWithContext = async (
     .map((chunk, index) => `[Chunk] ${index + 1}\n${chunk.content}`)
     .join("\n\n");
 
-  console.log("Context______", context);
-
   const prompt = `Based on the following context from a document. Analyse the context and answer the user's question.
   If the answer is not in the context ,say so.
 
