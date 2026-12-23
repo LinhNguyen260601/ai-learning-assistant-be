@@ -7,6 +7,7 @@ import {
 import { Document, Flashcard, Quiz } from "../models";
 import { STATUS_CODES } from "../constants";
 import type { DocumentEntity, QuizEntity, Response } from "../types";
+import { getQuizScore } from "../utils";
 
 class ProgressService {
   public getDashboard = async (
@@ -61,10 +62,11 @@ class ProgressService {
 
       // Get quiz statstics
       const quizzes = await Quiz.find({ userId });
+      const scores = new Map(quizzes.map((quiz) => [quiz.id, getQuizScore(quiz)]));
       const averageScore =
         quizzes.length > 0
           ? Math.round(
-              quizzes.reduce((acc, quiz) => acc + quiz.score, 0) /
+              [...scores.values()].reduce((acc, score) => acc + score, 0) /
                 quizzes.length
             )
           : 0;
@@ -80,6 +82,9 @@ class ProgressService {
         .limit(5)
         .populate("documentId", "title")
         .select("title score totalQuestions completedAt");
+      recentQuizzes.forEach((quiz) => {
+        quiz.score = scores.get(quiz.id) ?? quiz.score;
+      });
 
       // Study strreak (simplified - in production, track daily activity)
       const studyStreak = Math.floor(Math.random() * 7) + 1; //Mock data;

@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { ENVIRONMENTS } from "../constants";
 import { Difficulty } from "../types";
+import { findCorrectOption } from "./quizAnswers";
 
 const ai = new GoogleGenAI({ apiKey: ENVIRONMENTS.GEMINI_API_KEY });
 
@@ -99,7 +100,7 @@ export const generateQuiz = async (
   O2: [Option 2]
   O3: [Option 3]
   O4: [Option 4]
-  C: [Correct option - exactly as written above]
+  C: [Text of the correct option, exactly as written above, without its "O1:" label]
   E: [Brief explanation]
   D: [Difficulty level: easy, medium, or hard]
   
@@ -155,11 +156,13 @@ export const generateQuiz = async (
         }
       }
 
-      if (question && options.length === 4 && correctAnswer) {
+      const correctOption = findCorrectOption(correctAnswer, options);
+
+      if (question && options.length === 4 && correctOption) {
         questions.push({
           question,
           options,
-          correctAnswer,
+          correctAnswer: correctOption,
           explanation,
           difficulty,
         });

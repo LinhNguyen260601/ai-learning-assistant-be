@@ -3,7 +3,9 @@
   "module": "index.ts",
   "type": "module",
   "scripts": {
-    "start": "tsx index.ts",
+    "build": "esbuild index.ts --bundle --packages=external --platform=node --format=esm --outfile=dist/index.js",
+    "start": "npm run build && node dist/index.js",
+    "test": "tsx --test src/utils/quizAnswers.test.ts",
     "dev": "nodemon --exec tsx index.ts"
   },
   "devDependencies": {
@@ -24,6 +26,7 @@
     "cloudinary": "^2.8.0",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
+    "esbuild": "^0.27.0",
     "express": "^5.1.0",
     "express-validator": "^7.3.1",
     "jsonwebtoken": "^9.0.2",

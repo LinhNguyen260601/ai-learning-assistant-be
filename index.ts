@@ -1,5 +1,4 @@
 import path from "path";
-import { fileURLToPath } from "url";
 import express from "express";
 import mongoose from "mongoose";
 import cors from "cors";
@@ -8,10 +7,6 @@ import { ENVIRONMENTS } from "./src/constants";
 import { connectDB } from "./src/config";
 import { isAllowedOrigin } from "./src/config/cors.config";
 import router from "./src/routes";
-
-// ES6 modle __dirname alternative
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 // Initialize Express app
 const app = express();
@@ -37,7 +32,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // Static folder for uploading files
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+app.use("/uploads", express.static(path.resolve("uploads")));
 
 // Health check (used by the keep-alive workflow and uptime monitors)
 app.get("/api/health", (_req, res) => {
