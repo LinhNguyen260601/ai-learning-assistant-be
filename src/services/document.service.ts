@@ -8,7 +8,8 @@ import {
   quizRepository,
 } from "../repositories";
 import { DocumentStatus, type DocumentEntity, type Response } from "../types";
-import { chunkText, extractTextFromPdf } from "../utils";
+import { extractTextFromPdf } from "../utils";
+import documentIndexService from "./documentIndex.service";
 import mongoose from "mongoose";
 import { cloudinary } from "../config";
 
@@ -107,13 +108,11 @@ class DocumentService {
     try {
       const { text } = await extractTextFromPdf(fileBuffer);
 
-      // Create chunks
-      const chunks = chunkText(text, 500, 50);
+      await documentIndexService.index(documentId, text);
 
       // Update document
       await documentRepository.updateDocument(documentId, {
         extractedText: text,
-        chunks: chunks,
         status: DocumentStatus.READY,
       });
 
@@ -186,6 +185,9 @@ class DocumentService {
       };
       documentData.flashcardCount = flashcardCount;
       documentData.quizCount = quizCount;
+      // Megabytes for a long PDF, and only the server needs them
+      delete (documentData as Partial<DocumentEntity>).extractedText;
+      delete (documentData as Partial<DocumentEntity>).chunks;
 
       return {
         success: true,

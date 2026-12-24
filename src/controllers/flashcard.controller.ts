@@ -21,7 +21,17 @@ class FlashcardController {
   public reviewFlashcard = tryCatch(async (req: Request, res: Response) => {
     const response = await flashcardService.reviewFlashcard(
       req.user?._id as string,
-      req.params.cardId
+      req.params.cardId,
+      req.body?.rating,
+      req.get("X-Time-Zone")
+    );
+    res.status(response.statusCode).json(response);
+  });
+
+  public getDueCards = tryCatch(async (req: Request, res: Response) => {
+    const response = await flashcardService.getDueCards(
+      req.user?._id as string,
+      req.get("X-Time-Zone")
     );
     res.status(response.statusCode).json(response);
   });

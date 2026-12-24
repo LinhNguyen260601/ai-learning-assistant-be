@@ -23,7 +23,7 @@ export const findCorrectOption = (
   return (text && findOption(text)) || options[Number(number) - 1];
 };
 
-interface GradableQuiz {
+export interface GradableQuiz {
   questions: { options: string[]; correctAnswer: string }[];
   userAnswers: { questionIndex: number; selectedAnswer: string }[];
   totalQuestions: number;

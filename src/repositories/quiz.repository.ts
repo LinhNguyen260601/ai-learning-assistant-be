@@ -19,6 +19,18 @@ class QuizRepository {
     return quiz;
   };
 
+  /** Names of the topics that quizzes on a document have used */
+  public getTopics = async (
+    userId: string,
+    documentId: string
+  ): Promise<string[]> => {
+    const topics: string[] = await Quiz.distinct("questions.topic", {
+      userId: new mongoose.Types.ObjectId(userId),
+      documentId,
+    });
+    return topics.filter(Boolean).slice(0, 40);
+  };
+
   public getQuizzes = async (
     userId: string,
     documentId: string

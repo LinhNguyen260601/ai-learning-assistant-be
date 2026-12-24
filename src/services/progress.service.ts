@@ -3,15 +3,17 @@ import {
   documentRepository,
   flashcardRepository,
   quizRepository,
+  studyDayRepository,
 } from "../repositories";
 import { Document, Flashcard, Quiz } from "../models";
 import { STATUS_CODES } from "../constants";
 import type { DocumentEntity, QuizEntity, Response } from "../types";
-import { getQuizScore } from "../utils";
+import { countStreak, getQuizScore, getToday, isDue } from "../utils";
 
 class ProgressService {
   public getDashboard = async (
-    userId: string
+    userId: string,
+    timeZone?: string
   ): Promise<
     Response<{
       overview: {
@@ -20,6 +22,7 @@ class ProgressService {
         totalFlashcards: number;
         reviewedFlashcards: number;
         starredFlashcards: number;
+        dueFlashcards: number;
         totalQuizzes: number;
         completedQuizzes: number;
         averageScore: number;
@@ -49,6 +52,8 @@ class ProgressService {
       let totalFlashcards = 0;
       let reviewedFlashcards = 0;
       let starredFlashcards = 0;
+      let dueFlashcards = 0;
+      const today = getToday(timeZone);
 
       flashcardSets.forEach((flashcardSet) => {
         totalFlashcards += flashcardSet.cards.length;
@@ -58,16 +63,23 @@ class ProgressService {
         starredFlashcards += flashcardSet.cards.filter(
           (card) => card.isStarred
         ).length;
+        dueFlashcards += flashcardSet.cards.filter((card) =>
+          isDue(card, today)
+        ).length;
       });
 
       // Get quiz statstics
       const quizzes = await Quiz.find({ userId });
       const scores = new Map(quizzes.map((quiz) => [quiz.id, getQuizScore(quiz)]));
+      // A quiz nobody has taken yet has no score to count
+      const takenScores = quizzes
+        .filter((quiz) => quiz.completedAt)
+        .map((quiz) => scores.get(quiz.id) ?? 0);
       const averageScore =
-        quizzes.length > 0
+        takenScores.length > 0
           ? Math.round(
-              [...scores.values()].reduce((acc, score) => acc + score, 0) /
-                quizzes.length
+              takenScores.reduce((acc, score) => acc + score, 0) /
+                takenScores.length
             )
           : 0;
 
@@ -86,8 +98,10 @@ class ProgressService {
         quiz.score = scores.get(quiz.id) ?? quiz.score;
       });
 
-      // Study strreak (simplified - in production, track daily activity)
-      const studyStreak = Math.floor(Math.random() * 7) + 1; //Mock data;
+      const studyStreak = countStreak(
+        await studyDayRepository.getDays(userId),
+        today
+      );
 
       return {
         success: true,
@@ -100,6 +114,7 @@ class ProgressService {
             totalFlashcards,
             reviewedFlashcards,
             starredFlashcards,
+            dueFlashcards,
             totalQuizzes,
             completedQuizzes,
             averageScore,

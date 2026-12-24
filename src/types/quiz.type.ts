@@ -18,6 +18,7 @@ export interface CreateQuizDTO {
     correctAnswer: string;
     explanation: string;
     difficulty: Difficulty;
+    topic?: string;
   }[];
   userAnswers: {
     questionIndex: number;
