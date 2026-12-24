@@ -60,6 +60,7 @@ Check `index.ts` if you need to change the port.
 - **Start (dev)**: `bun run index.ts`
 - **Start (production)**: `npm start` bundles the code into `dist/` and runs it with plain Node. `tsx` needs about 600 MB to read a PDF, more than Render's free 512 MB.
 - **Test**: `npm test`
+- **Add covers to older documents**: `npm run backfill:thumbnails` lists the documents without one; add `-- --apply` to make them. It uses the `MONGO_URI` in the environment or `.env`.
 - **Install deps**: `bun install`
 
 ---

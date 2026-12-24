@@ -10,8 +10,10 @@ import {
 import { DocumentStatus, type DocumentEntity, type Response } from "../types";
 import { extractTextFromPdf } from "../utils";
 import documentIndexService from "./documentIndex.service";
+import documentStorageService, {
+  getRawPublicId,
+} from "./documentStorage.service";
 import mongoose from "mongoose";
-import { cloudinary } from "../config";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -40,46 +42,14 @@ class DocumentService {
         };
       }
 
-      // Upload file buffer to Cloudinary
-      const uploadResult = await new Promise<{
-        secure_url: string;
-        public_id: string;
-        bytes: number;
-      }>((resolve, reject) => {
-        const uploadStream = cloudinary.uploader.upload_stream(
-          {
-            resource_type: "raw",
-            folder: "ai-learning-assistant",
-            format: "pdf",
-            use_filename: true,
-            unique_filename: true,
-          },
-          (error, result) => {
-            if (error || !result) {
-              reject(error || new Error("Cloudinary upload failed"));
-              return;
-            }
-
-            resolve({
-              secure_url: result.secure_url,
-              public_id: result.public_id,
-              bytes: result.bytes,
-            });
-          }
-        );
-
-        uploadStream.end(file.buffer);
-      });
+      const storedFiles = await documentStorageService.store(file.buffer);
 
       // Create document record
       const document = await documentRepository.createDocument({
         userId: new mongoose.Types.ObjectId(userId),
         title,
         fileName: file.originalname,
-        filePath: uploadResult.secure_url,
-        fileSize: uploadResult.bytes,
-        // @ts-expect-error - allow extra field without changing type right now
-        cloudinaryPublicId: uploadResult.public_id,
+        ...storedFiles,
         status: DocumentStatus.PROCESSING,
       });
 
@@ -215,15 +185,12 @@ class DocumentService {
           message: "Document not found",
         };
 
-      // Delete file from Cloudinary if publicId is stored
-      const publicId = (document as any).cloudinaryPublicId as
-        | string
-        | undefined;
-      if (publicId) {
-        await cloudinary.uploader
-          .destroy(publicId, { resource_type: "raw" })
-          .catch(() => {});
-      }
+      await documentStorageService.remove({
+        // Documents saved before the id was kept still have it in the address
+        cloudinaryPublicId:
+          document.cloudinaryPublicId ?? getRawPublicId(document.filePath),
+        thumbnailPublicId: document.thumbnailPublicId,
+      });
 
       // Delete related flashcards and quizzes
       await Promise.all([

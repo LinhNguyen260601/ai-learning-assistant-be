@@ -25,6 +25,11 @@ const documentSchema = new Schema(
       type: Number,
       required: [true, "File size is required"],
     },
+    // Both ids are needed to delete the files from Cloudinary
+    cloudinaryPublicId: String,
+    thumbnailPublicId: String,
+    // A picture of the first page. Missing when it could not be made.
+    thumbnailUrl: String,
     extractedText: {
       type: String,
       default: "",
