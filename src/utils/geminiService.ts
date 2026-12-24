@@ -287,20 +287,22 @@ ${context}`,
     "Failed to explain concept"
   );
 
-const embed = async (
-  texts: string[],
-  taskType: "RETRIEVAL_DOCUMENT" | "RETRIEVAL_QUERY"
-): Promise<number[][]> => {
+const embed = async (texts: string[]): Promise<number[][]> => {
+  // One Content for each text. Newer SDKs merge plain strings into one embedding.
+  const contents: Content[] = texts.map((text) => ({ parts: [{ text }] }));
   const response = await ai.models.embedContent({
     model: EMBEDDING_MODEL,
-    contents: texts,
-    config: { taskType, outputDimensionality: EMBEDDING_SIZE },
+    contents,
+    config: { outputDimensionality: EMBEDDING_SIZE },
   });
   const embeddings = response.embeddings?.map(({ values }) => values ?? []);
   if (embeddings?.length !== texts.length)
     throw new Error("Gemini returned the wrong number of embeddings");
   return embeddings;
 };
+
+// This model ignores taskType. The texts themselves say what they are for, in the
+// format from https://ai.google.dev/gemini-api/docs/embeddings#task-types-embeddings-2
 
 /**
  * Embeds the parts of a document. Slow for a long one: the free plan allows 100
@@ -312,10 +314,12 @@ export const embedDocumentTexts = async (
   const embeddings: number[][] = [];
 
   for (let i = 0; i < texts.length; i += EMBEDDING_BATCH) {
-    const batch = texts.slice(i, i + EMBEDDING_BATCH);
+    const batch = texts
+      .slice(i, i + EMBEDDING_BATCH)
+      .map((text) => `title: none | text: ${text}`);
     for (let attempt = 1; ; attempt++) {
       try {
-        embeddings.push(...(await embed(batch, "RETRIEVAL_DOCUMENT")));
+        embeddings.push(...(await embed(batch)));
         break;
       } catch (error) {
         if (!isOverLimit(error) || attempt === EMBEDDING_ATTEMPTS) throw error;
@@ -327,4 +331,4 @@ export const embedDocumentTexts = async (
 };
 
 export const embedQueries = (queries: string[]) =>
-  embed(queries, "RETRIEVAL_QUERY");
+  embed(queries.map((query) => `task: search result | query: ${query}`));

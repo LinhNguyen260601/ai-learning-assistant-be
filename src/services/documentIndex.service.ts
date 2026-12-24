@@ -14,10 +14,15 @@ interface IndexedDocument {
   extractedText: string;
 }
 
+/** How long to wait after a failure, because every try uses the Gemini quota */
+const RETRY_AFTER_MS = 60 * 60 * 1000;
+
 /** Splits a document into searchable chunks and finds the ones a question needs */
 class DocumentIndexService {
   /** Documents being embedded now, so two questions do not start it twice */
   private embedding = new Set<string>();
+  /** When embedding a document last failed. A restart forgets this. */
+  private failedAt = new Map<string, number>();
 
   /**
    * Saves the chunks, which makes the document searchable by its words, and adds
@@ -33,7 +38,7 @@ class DocumentIndexService {
     return chunks;
   };
 
-  /** Never throws. After a failure, the next question about the document tries again. */
+  /** Never throws. After a failure, a question tries again, but not too soon. */
   private addEmbeddings = async (
     documentId: string,
     chunks: Chunk[]
@@ -51,7 +56,9 @@ class DocumentIndexService {
           embedding: embeddings[i],
         })),
       });
+      this.failedAt.delete(documentId);
     } catch (error) {
+      this.failedAt.set(documentId, Date.now());
       console.error("Embedding failed, search matches words for now", error);
     } finally {
       this.embedding.delete(documentId);
@@ -110,8 +117,12 @@ class DocumentIndexService {
   private getChunks = async (document: IndexedDocument): Promise<Chunk[]> => {
     const id = String(document._id);
     const saved = await documentRepository.findChunks(id);
+    const failedAt = this.failedAt.get(id);
+    const failedRecently =
+      failedAt !== undefined && Date.now() - failedAt < RETRY_AFTER_MS;
     const isReady =
       this.embedding.has(id) ||
+      (failedRecently && saved.length > 0) ||
       saved.some(({ embedding }) => embedding?.length);
     return isReady ? saved : this.index(id, document.extractedText);
   };
