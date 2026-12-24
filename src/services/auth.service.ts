@@ -1,8 +1,9 @@
+import type { UploadApiErrorResponse } from "cloudinary";
 import { STATUS_CODES } from "../constants";
 import { userRepository } from "../repositories";
 import type { Response, UserDocument, UserEntity } from "../types";
 import { excludePassword } from "../utils/excludePassword";
-import { cloudinary } from "../config";
+import { uploadToCloudinary } from "../utils/uploadToCloudinary";
 import sessionService, { type AuthTokens } from "./session.service";
 
 class AuthService {
@@ -176,29 +177,29 @@ class AuthService {
       let uploadedProfileImageUrl = profileImage;
 
       if (file) {
-        const uploadResult = await new Promise<{ secure_url: string }>(
-          (resolve, reject) => {
-            const uploadStream = cloudinary.uploader.upload_stream(
-              {
-                folder: "ai-learning-assistant",
-                use_filename: true,
-                unique_filename: true,
-              },
-              (error, result) => {
-                if (error || !result) {
-                  reject(error || new Error("Cloudinary upload failed"));
-                  return;
-                }
-
-                resolve({ secure_url: result.secure_url });
-              }
-            );
-
-            uploadStream.end(file.buffer);
-          }
-        );
-
-        uploadedProfileImageUrl = uploadResult.secure_url;
+        try {
+          const uploadResult = await uploadToCloudinary(file.buffer, {
+            folder: "ai-learning-assistant",
+            use_filename: true,
+            unique_filename: true,
+          });
+          uploadedProfileImageUrl = uploadResult.secure_url;
+        } catch (error) {
+          console.error("Profile image upload failed", error);
+          // Cloudinary answers 400 when it cannot read the file as an image
+          const isBadImage =
+            (error as UploadApiErrorResponse).http_code ===
+            STATUS_CODES.BAD_REQUEST;
+          return {
+            success: false,
+            message: isBadImage
+              ? "The profile image is damaged or not a supported image"
+              : "Could not upload the profile image, please try again later",
+            statusCode: isBadImage
+              ? STATUS_CODES.BAD_REQUEST
+              : STATUS_CODES.INTERNAL_SERVER_ERROR,
+          };
+        }
       }
 
       const updatedUser = await userRepository.updateUser(

@@ -8,3 +8,4 @@ export * from "./geminiService";
 export * from "./quizAnswers";
 export * from "./schedule";
 export * from "./topics";
+export * from "./uploadToCloudinary";
