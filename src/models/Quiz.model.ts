@@ -40,6 +40,11 @@ const quizSchema = new Schema(
           type: String,
           default: "",
         },
+        topic: {
+          type: String,
+          default: "",
+          trim: true,
+        },
         difficulty: {
           type: String,
           enum: [Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD],
@@ -79,6 +84,19 @@ const quizSchema = new Schema(
       type: Date,
       default: null,
     },
+    // Earlier tries, oldest first. The fields above hold the latest one
+    previousAttempts: [
+      {
+        score: {
+          type: Number,
+          required: [true, "Score is required"],
+        },
+        completedAt: {
+          type: Date,
+          required: [true, "Completion date is required"],
+        },
+      },
+    ],
   },
   {
     timestamps: true,

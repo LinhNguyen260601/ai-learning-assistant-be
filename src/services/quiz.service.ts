@@ -1,8 +1,19 @@
 import mongoose from "mongoose";
 import { STATUS_CODES } from "../constants";
-import { documentRepository, quizRepository } from "../repositories";
+import {
+  documentRepository,
+  quizRepository,
+  studyDayRepository,
+} from "../repositories";
 import type { QuizEntity, Response } from "../types";
-import { findCorrectOption, getQuizScore, isAnswerCorrect } from "../utils";
+import {
+  findCorrectOption,
+  getQuizScore,
+  getToday,
+  getTopicResults,
+  isAnswerCorrect,
+  type TopicResult,
+} from "../utils";
 
 class QuizService {
   public getQuizzes = async (
@@ -54,10 +65,25 @@ class QuizService {
     }
   };
 
+  /** How well the user knows each topic of a document, from the latest try of every quiz */
+  public getTopicResults = async (
+    userId: string,
+    documentId: string
+  ): Promise<Response<{ topics: TopicResult[] }>> => {
+    const quizzes = await quizRepository.getQuizzes(userId, documentId);
+    return {
+      success: true,
+      statusCode: STATUS_CODES.OK,
+      message: "Topic results fetched successfully",
+      data: { topics: getTopicResults(quizzes) },
+    };
+  };
+
   public submitQuiz = async (
     payload: { answers: { questionIndex: number; selectedAnswer: string }[] },
     userId: string,
-    id: string
+    id: string,
+    timeZone?: string
   ): Promise<
     Response<{
       quizId: string;
@@ -95,13 +121,6 @@ class QuizService {
         };
       }
 
-      if (quiz.completedAt)
-        return {
-          success: false,
-          statusCode: STATUS_CODES.BAD_REQUEST,
-          message: "Quiz already completed",
-        };
-
       // Process the answers
       let correctCount = 0;
       const userAnswers: {
@@ -131,11 +150,19 @@ class QuizService {
 
       const score = Math.round((correctCount / quiz.totalQuestions) * 100);
 
-      quiz.userAnswers.push(...(userAnswers as any[]));
+      // Taking a quiz again replaces the answers and keeps the earlier score
+      if (quiz.completedAt)
+        quiz.previousAttempts.push({
+          score: getQuizScore(quiz),
+          completedAt: quiz.completedAt,
+        });
+
+      quiz.set("userAnswers", userAnswers);
       quiz.score = score;
       quiz.completedAt = new Date();
 
       await quiz.save({ validateModifiedOnly: true });
+      await studyDayRepository.record(userId, getToday(timeZone));
 
       return {
         success: true,
@@ -170,6 +197,7 @@ class QuizService {
         score: number;
         totalQuestions: number;
         completedAt: Date;
+        previousScore: number | null;
       };
       results: {
         questionIndex: number;
@@ -242,6 +270,7 @@ class QuizService {
             score: getQuizScore(quiz),
             totalQuestions: quiz.totalQuestions,
             completedAt: quiz.completedAt,
+            previousScore: quiz.previousAttempts.at(-1)?.score ?? null,
           },
           results: detailedResults,
         },

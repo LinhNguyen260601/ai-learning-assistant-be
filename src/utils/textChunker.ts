@@ -1,249 +1,99 @@
-import type { Types } from "mongoose";
+export interface Page {
+  pageNumber: number;
+  text: string;
+}
 
-/**
- * Chunks text into smaller chunks while preserving paragraph structure
- * @param text - The text to chunk
- * @param chunkSize - The size of each chunk
- * @param overlap - The number of words to overlap between chunks
- * @returns An array of chunks
- */
-export const chunkText = (
-  text: string,
-  chunkSize = 500,
-  overlap = 50
-):
-  | {
-      content: string;
-      chunkIndex: number;
-      pageNumber: number;
-    }[]
-  | undefined => {
-  if (!text || text.trim().length === 0) return [];
-
-  // Clean text while preserving paragraph structure
-  const cleanedText = text
-    .replace(/\r\n/g, "\n")
-    .replace(/\s+/g, " ")
-    .replace(/\n /g, "\n")
-    .replace(/ \n/g, "\n")
-    .trim();
-
-  // Try to split by paragraphs (single or double new lines)
-  const pararagraphs = cleanedText
-    .split(/\n+/)
-    .filter((p) => p.trim().length > 0);
-
-  const chunks: {
-    content: string;
-    chunkIndex: number;
-    pageNumber: number;
-  }[] = [];
-  let currentChunk: string[] = [];
-  let currentWordCount = 0;
-  let chunkIndex = 0;
-
-  for (const paragraph of pararagraphs) {
-    const paragraphWords = paragraph.trim().split(/\s+/);
-    const paragraphWordCount = paragraphWords.length;
-
-    //  If single paragraph exceeds chunk size, split it by words
-    if (paragraphWordCount > chunkSize) {
-      if (currentChunk.length > 0) {
-        chunks.push({
-          content: currentChunk.join("\n\n"),
-          chunkIndex: chunkIndex++,
-          pageNumber: 0,
-        });
-        currentChunk = [];
-        currentWordCount = 0;
-      }
-
-      //  Split large paragraph into word-based chunks
-      for (let i = 0; i < paragraphWords.length; i += chunkSize - overlap) {
-        const chunkWords = paragraphWords.slice(i, i + chunkSize);
-        chunks.push({
-          content: chunkWords.join(" "),
-          chunkIndex: chunkIndex++,
-          pageNumber: 0,
-        });
-
-        if (i + chunkSize >= paragraphWords.length) break;
-      }
-      continue;
-    }
-
-    // If adding this paragraph would exceed chunk size, save current chunk
-    if (
-      currentWordCount + paragraphWordCount > chunkSize &&
-      currentChunk.length > 0
-    ) {
-      chunks.push({
-        content: currentChunk.join("\n\n"),
-        chunkIndex: chunkIndex++,
-        pageNumber: 0,
-      });
-
-      // Create overlap from previous chunk
-      const prevChunkText = currentChunk.join();
-      const preWords = prevChunkText.split(/\s+/);
-      const overlapText = preWords
-        .slice(-Math.min(overlap, preWords.length))
-        .join(" ");
-
-      currentChunk = [overlapText, paragraph.trim()];
-      currentWordCount = overlapText.split(/\s+/).length + paragraphWordCount;
-      return;
-    }
-
-    // Add paragraph to current chunk
-    currentChunk.push(paragraph.trim());
-    currentWordCount += paragraphWordCount;
-  }
-
-  // Add the last chunk
-  if (currentChunk.length > 0) {
-    chunks.push({
-      content: currentChunk.join("\n\n"),
-      chunkIndex,
-      pageNumber: 0,
-    });
-  }
-
-  // Fallback: if no chunks created, split by words
-  if (chunks.length === 0 && cleanedText.length > 0) {
-    const allWords = cleanedText.split(/\s+/);
-    for (let i = 0; i < allWords.length; i += chunkSize - overlap) {
-      const chunkWords = allWords.slice(i, i + chunkSize);
-      chunks.push({
-        content: chunkWords.join(" "),
-        chunkIndex: chunkIndex++,
-        pageNumber: 0,
-      });
-
-      if (i + chunkSize >= allWords.length) break;
-    }
-  }
-
-  return chunks;
-};
-
-/**
- * Finds relevant chunks based on a query
- * @param chunks - The chunks to search through
- * @param query - The query to search for
- * @param maxChunks - The maximum number of chunks to return
- * @returns An array of relevant chunks
- */
-export const findRelevantChunks = (
-  chunks: {
-    content: string;
-    chunkIndex: number;
-    pageNumber: number;
-    _id: string | Types.ObjectId;
-  }[],
-  query: string,
-  maxChunks = 3
-): {
+export interface Chunk {
   content: string;
   chunkIndex: number;
   pageNumber: number;
-  _id: string;
-  score?: number;
-  rawScore?: number;
-  matchedWords?: number;
-}[] => {
-  if (!chunks || chunks.length === 0 || !query) return [];
+  embedding?: number[] | null;
+}
 
-  // Common stop words to exclude
-  const stopWords = new Set([
-    "the",
-    "is",
-    "at",
-    "which",
-    "on",
-    "a",
-    "an",
-    "and",
-    "or",
-    "but",
-    "in",
-    "with",
-    "to",
-    "for",
-    "of",
-    "as",
-    "by",
-    "this",
-    "that",
-    "it",
-  ]);
+// pdf-parse writes this line after the text of every page
+const PAGE_MARKER = /\n*-- (\d+) of \d+ --\n*/;
 
-  // Extract and clean query words
-  const queryWords = query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((words) => words.length > 2 && !stopWords.has(words));
+/**
+ * Splits text extracted from a PDF back into its pages.
+ * Works on documents saved before page numbers were kept, because their text
+ * still has the markers.
+ */
+export const splitPages = (extractedText: string): Page[] => {
+  // The capture group puts page numbers between the texts: [text, "1", text, "2", ""]
+  const parts = extractedText.split(PAGE_MARKER);
+  const pages: Page[] = [];
 
-  if (queryWords.length === 0) {
-    // Return clean chunk objects without Mongoose metadata
-    return chunks.slice(0, maxChunks).map((chunk) => ({
-      content: chunk.content,
-      chunkIndex: chunk.chunkIndex,
-      pageNumber: chunk.pageNumber,
-      _id: chunk._id.toString(),
-    }));
+  for (let i = 0; i < parts.length; i += 2) {
+    const text = parts[i]?.trim();
+    if (!text) continue;
+    pages.push({ pageNumber: Number(parts[i + 1] ?? 0), text });
   }
+  return pages;
+};
 
-  const scoredChunks = chunks.map((chunk, index) => {
-    const content = chunk.content.toLowerCase();
-    const contentWords = content.split(/\s+/).length;
-    let score = 0;
+const formatPage = ({ pageNumber, text }: Page): string =>
+  pageNumber ? `[Page ${pageNumber}]\n${text}` : text;
 
-    // Score each query word
-    for (const word of queryWords) {
-      // Exact word match (higher score)
-      const exactMatches = (
-        content.match(new RegExp(`\\b${word}\\b`, "g")) || []
-      ).length;
-      score += exactMatches * 3;
-
-      // Partial word match (lower score)
-      const partialMatches = (content.match(new RegExp(word, "g")) || [])
-        .length;
-      score += Math.max(0, partialMatches - exactMatches) * 1.5;
+/**
+ * Groups pages into chunks of at most `chunkSize` words, and splits pages that
+ * are longer. Each page keeps its label, so an answer can cite the exact page.
+ */
+export const chunkPages = (
+  pages: Page[],
+  chunkSize = 500,
+  overlap = 50
+): Chunk[] => {
+  const pieces = pages.flatMap(({ pageNumber, text }) => {
+    const words = text.split(/\s+/).filter(Boolean);
+    const parts: (Page & { wordCount: number })[] = [];
+    for (let i = 0; i < words.length; i += chunkSize - overlap) {
+      const part = words.slice(i, i + chunkSize);
+      parts.push({ pageNumber, text: part.join(" "), wordCount: part.length });
+      if (i + chunkSize >= words.length) break;
     }
-
-    // Bonus: Multiple query words found
-    const uniqueWordsFound = queryWords.filter((word) =>
-      content.includes(word)
-    ).length;
-    if (uniqueWordsFound > 1) score += uniqueWordsFound * 2;
-
-    // Normalize by content length
-    const normalizedScore = score / Math.sqrt(contentWords);
-
-    // Small bonus for earlier chunks
-    const positionBonus = 1 - (index / chunks.length) * 0.1;
-
-    // Return clean object without Mongoose metadata
-    return {
-      content: chunk.content,
-      chunkIndex: chunk.chunkIndex,
-      pageNumber: chunk.pageNumber,
-      _id: chunk._id.toString(),
-      score: normalizedScore * positionBonus,
-      rawScore: score,
-      matchedWords: uniqueWordsFound,
-    };
+    return parts;
   });
 
-  return scoredChunks
-    .filter((chunk) => chunk.score > 0)
-    .sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      if (b.matchedWords !== a.matchedWords)
-        return b.matchedWords - a.matchedWords;
-      return a.chunkIndex - b.chunkIndex;
-    })
-    .slice(0, maxChunks);
+  const groups: (typeof pieces)[] = [];
+  let wordCount = Infinity;
+  for (const piece of pieces) {
+    if (wordCount + piece.wordCount > chunkSize) {
+      groups.push([]);
+      wordCount = 0;
+    }
+    groups.at(-1)!.push(piece);
+    wordCount += piece.wordCount;
+  }
+
+  return groups.map((group, chunkIndex) => ({
+    content: group.map(formatPage).join("\n\n"),
+    chunkIndex,
+    pageNumber: group[0]!.pageNumber,
+  }));
+};
+
+/** The pages labelled in a text */
+export const getPageNumbers = (text: string): number[] =>
+  [...text.matchAll(/^\[Page (\d+)\]$/gm)].map(([, page]) => Number(page));
+
+/**
+ * Joins pages into one labelled text for a prompt. A document over the limit
+ * loses evenly spaced pages instead of its whole ending.
+ */
+export const pagesToPrompt = (pages: Page[], maxLength = 600_000): string => {
+  const full = pages.map(formatPage).join("\n\n");
+  if (full.length <= maxLength) return full;
+
+  const keepCount = Math.max(
+    1,
+    Math.floor((pages.length * maxLength) / full.length)
+  );
+  const step = pages.length / keepCount;
+  return Array.from(
+    { length: keepCount },
+    (_, i) => pages[Math.floor(i * step)]!
+  )
+    .map(formatPage)
+    .join("\n\n")
+    .slice(0, maxLength);
 };

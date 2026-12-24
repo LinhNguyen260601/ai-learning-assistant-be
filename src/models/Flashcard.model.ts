@@ -27,6 +27,11 @@ const flashcardSchema = new Schema(
           enum: [Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD],
           default: Difficulty.MEDIUM,
         },
+        topic: {
+          type: String,
+          default: "",
+          trim: true,
+        },
         lastReviewed: {
           type: Date,
           default: null,
@@ -34,6 +39,19 @@ const flashcardSchema = new Schema(
         reviewCount: {
           type: Number,
           default: 0,
+        },
+        // The next review, as YYYY-MM-DD. Null means the card was never rated
+        dueDay: {
+          type: String,
+          default: null,
+        },
+        interval: {
+          type: Number,
+          default: 0,
+        },
+        ease: {
+          type: Number,
+          default: 2.5,
         },
         isStarred: {
           type: Boolean,

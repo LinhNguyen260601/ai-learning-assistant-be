@@ -6,7 +6,6 @@ import {
   quizRepository,
 } from "../repositories";
 import {
-  Difficulty,
   DocumentStatus,
   type ChatHistoryEntity,
   type FlashcardEntity,
@@ -16,21 +15,50 @@ import {
 import {
   chatWithContext,
   explainConcept,
-  findRelevantChunks,
   generateFlashcard,
   generateQuiz,
-  genrateSummary,
+  generateSummary,
+  pagesToPrompt,
+  cleanCitations,
+  getPageNumbers,
+  splitPages,
 } from "../utils";
 import { ChatHistory } from "../models";
-import chatHistoryRepository from "../repositories/chatHistory.repository";
+import documentIndexService from "./documentIndex.service";
+
+const MAX_GENERATED = 50;
+const MAX_FOCUS_TOPICS = 5;
+const CHAT_HISTORY_LENGTH = 8;
+const CHAT_CHUNKS = 8;
+const EXPLAIN_CHUNKS = 6;
+
+const clampCount = (count: unknown, fallback: number): number => {
+  const value = Math.floor(Number(count));
+  return value >= 1 ? Math.min(value, MAX_GENERATED) : fallback;
+};
+
+const NO_TEXT = {
+  success: false,
+  statusCode: STATUS_CODES.BAD_REQUEST,
+  message: "This PDF has no readable text. It may be a scan.",
+};
+
+const toFocusTopics = (topics: unknown): string[] =>
+  Array.isArray(topics)
+    ? topics
+        .filter((topic): topic is string => typeof topic === "string")
+        .map((topic) => topic.trim().slice(0, 100))
+        .filter(Boolean)
+        .slice(0, MAX_FOCUS_TOPICS)
+    : [];
 
 class AiService {
   public generateFlashcards = async (
-    payload: { documentId: string; count: number },
+    payload: { documentId: string; count?: number; topics?: string[] },
     userId: string
   ): Promise<Response<FlashcardEntity>> => {
     try {
-      const { documentId, count = 10 } = payload;
+      const { documentId } = payload;
       if (!documentId)
         return {
           success: false,
@@ -50,16 +78,27 @@ class AiService {
           message: "Document not found",
         };
 
-      // Generate flashcards
-      const flashcards = await generateFlashcard(document.extractedText, count);
+      const text = pagesToPrompt(splitPages(document.extractedText));
+      if (!text) return NO_TEXT;
+
+      const flashcards = await generateFlashcard({
+        text,
+        count: clampCount(payload.count, 10),
+        focusTopics: toFocusTopics(payload.topics),
+        knownTopics: await quizRepository.getTopics(
+          userId,
+          document._id.toString()
+        ),
+      });
 
       const flashCardSet = await flashcardRepository.createFlashcardSet({
         userId: new mongoose.Types.ObjectId(userId),
         documentId: document._id.toString(),
-        cards: (flashcards ?? []).map((card) => ({
+        cards: flashcards.map((card) => ({
           question: card.question,
           answer: card.answer,
-          difficulty: card.difficulty as Difficulty,
+          difficulty: card.difficulty,
+          topic: card.topic,
           reviewCount: 0,
           isStarred: false,
         })),
@@ -77,11 +116,16 @@ class AiService {
   };
 
   public generateQuiz = async (
-    payload: { documentId: string; numQuestions: number; title: string },
+    payload: {
+      documentId: string;
+      numQuestions?: number;
+      title?: string;
+      topics?: string[];
+    },
     userId: string
   ): Promise<Response<QuizEntity>> => {
     try {
-      const { documentId, numQuestions = 5, title } = payload;
+      const { documentId, title } = payload;
       if (!documentId)
         return {
           success: false,
@@ -101,17 +145,25 @@ class AiService {
           message: "Document not found or not ready",
         };
 
-      const questions = await generateQuiz(
-        document.extractedText,
-        numQuestions
-      );
+      const text = pagesToPrompt(splitPages(document.extractedText));
+      if (!text) return NO_TEXT;
+
+      const questions = await generateQuiz({
+        text,
+        count: clampCount(payload.numQuestions, 5),
+        focusTopics: toFocusTopics(payload.topics),
+        knownTopics: await quizRepository.getTopics(
+          userId,
+          document._id.toString()
+        ),
+      });
 
       const quiz = await quizRepository.createQuiz({
         userId: new mongoose.Types.ObjectId(userId),
         documentId: document._id.toString(),
         title: title?.trim() || `${document.title} - Quiz`,
-        questions: questions ?? [],
-        totalQuestions: (questions ?? []).length,
+        questions,
+        totalQuestions: questions.length,
         userAnswers: [],
         score: 0,
       });
@@ -154,7 +206,10 @@ class AiService {
           message: "Document not found or not ready",
         };
 
-      const summary = await genrateSummary(document.extractedText);
+      const text = pagesToPrompt(splitPages(document.extractedText));
+      if (!text) return NO_TEXT;
+
+      const summary = await generateSummary(text);
 
       return {
         success: true,
@@ -163,7 +218,7 @@ class AiService {
         data: {
           documentId: document._id.toString(),
           title: document.title,
-          summary: summary ?? "",
+          summary,
         },
       };
     } catch (error) {
@@ -198,9 +253,6 @@ class AiService {
           message: "Document not found or not ready",
         };
 
-      const relevantChunks = findRelevantChunks(document.chunks, question, 3);
-      const chunkIndices = relevantChunks.map((chunk) => chunk.chunkIndex);
-
       let chatHistory = await ChatHistory.findOne({
         userId: new mongoose.Types.ObjectId(userId),
         documentId: document._id,
@@ -214,7 +266,21 @@ class AiService {
         });
       }
 
-      const answer = await chatWithContext(question, relevantChunks);
+      const history = chatHistory.messages
+        .slice(-CHAT_HISTORY_LENGTH)
+        .map(({ role, content }) => ({ role, content }));
+      const relevantChunks = await documentIndexService.findChunks(
+        document,
+        question,
+        CHAT_CHUNKS,
+        history.findLast(({ role }) => role === "user")?.content
+      );
+      const chunkIndices = relevantChunks.map((chunk) => chunk.chunkIndex);
+
+      const answer = cleanCitations(
+        await chatWithContext(question, relevantChunks, history),
+        relevantChunks.flatMap((chunk) => getPageNumbers(chunk.content))
+      );
 
       chatHistory.messages.push(
         {
@@ -224,7 +290,7 @@ class AiService {
         },
         {
           role: "assistant",
-          content: answer ?? "",
+          content: answer,
           timestamp: new Date(),
           relevantChunks: chunkIndices,
         }
@@ -274,7 +340,11 @@ class AiService {
           message: "Document not found or not ready",
         };
 
-      const relevantChunks = findRelevantChunks(document.chunks, concept, 3);
+      const relevantChunks = await documentIndexService.findChunks(
+        document,
+        concept,
+        EXPLAIN_CHUNKS
+      );
       const context = relevantChunks.map((chunk) => chunk.content).join("\n\n");
 
       const explanation = await explainConcept(concept, context);

@@ -43,6 +43,12 @@ const documentSchema = new Schema(
           type: Number,
           required: [true, "Chunk index is required"],
         },
+        // Large and only needed for search, so queries leave it out by default
+        embedding: {
+          type: [Number],
+          default: undefined,
+          select: false,
+        },
       },
     ],
     uploadDate: {

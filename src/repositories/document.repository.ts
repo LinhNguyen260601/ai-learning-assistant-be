@@ -1,12 +1,21 @@
 import mongoose, { Document, Types } from "mongoose";
 import { Document as DocumentModel } from "../models";
 import type { DocumentEntity } from "../types";
+import type { Chunk } from "../utils/textChunker";
 
 class DocumentRepository {
   public findDocument = async (
     query: Partial<DocumentEntity>
   ): Promise<(Document & DocumentEntity) | null> =>
     await DocumentModel.findOne(query);
+
+  /** The only query that also loads the embeddings */
+  public findChunks = async (documentId: string): Promise<Chunk[]> => {
+    const document = await DocumentModel.findById(documentId)
+      .select("+chunks.embedding -extractedText")
+      .lean();
+    return document?.chunks ?? [];
+  };
 
   public findDocumentsByUserId = async (
     userId: string

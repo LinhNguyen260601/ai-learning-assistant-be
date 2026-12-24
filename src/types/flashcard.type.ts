@@ -15,6 +15,7 @@ export interface CreateFlashcardDTO {
     question: string;
     answer: string;
     difficulty: Difficulty;
+    topic?: string;
     lastReviewed?: Date | null;
     reviewCount?: number;
     isStarred?: boolean;

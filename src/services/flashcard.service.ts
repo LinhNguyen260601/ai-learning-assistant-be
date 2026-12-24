@@ -1,6 +1,29 @@
 import { STATUS_CODES } from "../constants";
-import { flashcardRepository } from "../repositories";
+import {
+  documentRepository,
+  flashcardRepository,
+  studyDayRepository,
+} from "../repositories";
 import type { FlashcardEntity, Response } from "../types";
+import { compareDue, getToday, isDue, isRating } from "../utils";
+
+/** Cards in one review session */
+const SESSION_SIZE = 20;
+
+type DueCard = Pick<
+  FlashcardEntity["cards"][number],
+  | "_id"
+  | "question"
+  | "answer"
+  | "difficulty"
+  | "topic"
+  | "isStarred"
+  | "reviewCount"
+  | "dueDay"
+> & {
+  documentId: string;
+  documentTitle: string;
+};
 
 class FlashcardService {
   public getFlashcards = async (
@@ -44,15 +67,62 @@ class FlashcardService {
     }
   };
 
+  /** The next cards to review: planned reviews first, then new cards */
+  public getDueCards = async (
+    userId: string,
+    timeZone?: string
+  ): Promise<Response<{ cards: DueCard[]; total: number }>> => {
+    const today = getToday(timeZone);
+    const [{ data: flashcardSets }, documents] = await Promise.all([
+      flashcardRepository.getAllFlashcardSets(userId),
+      documentRepository.findDocumentsByUserId(userId),
+    ]);
+    const titles = new Map(
+      documents.map(({ _id, title }) => [String(_id), title])
+    );
+
+    const cards = flashcardSets
+      .flatMap(({ cards, documentId }) =>
+        cards
+          .filter((card) => isDue(card, today))
+          .map((card) => ({
+            ...card,
+            documentId,
+            documentTitle: titles.get(documentId) ?? "",
+          }))
+      )
+      .sort(compareDue);
+
+    return {
+      success: true,
+      statusCode: STATUS_CODES.OK,
+      message: "Due flashcards fetched successfully",
+      data: { cards: cards.slice(0, SESSION_SIZE), total: cards.length },
+    };
+  };
+
   public reviewFlashcard = async (
     userId: string,
-    cardId: string
+    cardId: string,
+    rating?: unknown,
+    timeZone?: string
   ): Promise<Response<FlashcardEntity>> => {
     try {
+      if (rating !== undefined && !isRating(rating))
+        return {
+          success: false,
+          statusCode: STATUS_CODES.BAD_REQUEST,
+          message: "Rating must be again, hard, good or easy",
+        };
+
+      const today = getToday(timeZone);
       const flashcardSet = await flashcardRepository.reviewFlashcard(
         cardId,
-        userId
+        userId,
+        today,
+        rating
       );
+      if (flashcardSet.success) await studyDayRepository.record(userId, today);
 
       return flashcardSet;
     } catch (error) {

@@ -7,6 +7,7 @@ import type {
   CreateFlashcardDTO,
 } from "../types";
 import { STATUS_CODES } from "../constants";
+import { scheduleReview, type Rating } from "../utils/schedule";
 
 class FlashcardRepository {
   public deleteFlashcard = async (
@@ -73,17 +74,40 @@ class FlashcardRepository {
     };
   };
 
+  /** Saves a review. Without a rating, the card's next review stays as it was. */
   public reviewFlashcard = async (
     cardId: string,
-    userId: string
+    userId: string,
+    today: string,
+    rating?: Rating
   ): Promise<Response<FlashcardEntity>> => {
+    const query = {
+      userId: new mongoose.Types.ObjectId(userId),
+      "cards._id": new mongoose.Types.ObjectId(cardId),
+    };
+
+    let schedule = {};
+    if (rating) {
+      const flashcardSet = await Flashcard.findOne(query, {
+        "cards.$": 1,
+      }).lean();
+      const card = flashcardSet?.cards[0];
+      const next = scheduleReview(
+        { interval: card?.interval ?? 0, ease: card?.ease ?? 2.5 },
+        rating,
+        today
+      );
+      schedule = {
+        "cards.$.interval": next.interval,
+        "cards.$.ease": next.ease,
+        "cards.$.dueDay": next.dueDay,
+      };
+    }
+
     const result = await Flashcard.findOneAndUpdate(
+      query,
       {
-        userId: new mongoose.Types.ObjectId(userId),
-        "cards._id": new mongoose.Types.ObjectId(cardId),
-      },
-      {
-        $set: { "cards.$.lastReviewed": new Date() },
+        $set: { "cards.$.lastReviewed": new Date(), ...schedule },
         $inc: { "cards.$.reviewCount": 1 },
       },
       { new: true }
