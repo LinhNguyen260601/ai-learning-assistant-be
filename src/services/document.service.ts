@@ -122,12 +122,7 @@ class DocumentService {
     Response<DocumentEntity & { flashcardCount: number; quizCount: number }>
   > => {
     try {
-      const userIdObjectId = new mongoose.Types.ObjectId(userId);
-
-      const document = await documentRepository.findDocument({
-        _id: id,
-        userId: userIdObjectId,
-      });
+      const document = await documentRepository.openDocument(id, userId);
 
       if (!document)
         return {
@@ -136,17 +131,14 @@ class DocumentService {
           message: "Document not found",
         };
 
-      const flashcardCount = await flashcardRepository.getFlashcardCount({
+      const ofDocument = {
         documentId: document._id.toString(),
-        userId: userIdObjectId,
-      });
-      const quizCount = await quizRepository.getQuizCount({
-        documentId: document._id.toString(),
-        userId: userIdObjectId,
-      });
-
-      document.lastAccessed = new Date();
-      await document.save();
+        userId: new mongoose.Types.ObjectId(userId),
+      };
+      const [flashcardCount, quizCount] = await Promise.all([
+        flashcardRepository.getFlashcardCount(ofDocument),
+        quizRepository.getQuizCount(ofDocument),
+      ]);
 
       // Combine document data with counts
       const documentData = document.toObject() as DocumentEntity & {
@@ -155,9 +147,6 @@ class DocumentService {
       };
       documentData.flashcardCount = flashcardCount;
       documentData.quizCount = quizCount;
-      // Megabytes for a long PDF, and only the server needs them
-      delete (documentData as Partial<DocumentEntity>).extractedText;
-      delete (documentData as Partial<DocumentEntity>).chunks;
 
       return {
         success: true,

@@ -9,6 +9,23 @@ class DocumentRepository {
   ): Promise<(Document & DocumentEntity) | null> =>
     await DocumentModel.findOne(query);
 
+  /**
+   * Saves that the user opened the document and returns it without its text and
+   * chunks, which are megabytes for a long PDF.
+   */
+  public openDocument = async (
+    documentId: string,
+    userId: string
+  ): Promise<(Document & DocumentEntity) | null> =>
+    await DocumentModel.findOneAndUpdate(
+      { _id: documentId, userId: new mongoose.Types.ObjectId(userId) },
+      { lastAccessed: new Date() },
+      { new: true }
+    )
+      // The schema hides chunks.embedding, and MongoDB refuses a query that
+      // leaves out both a field and its parent. The "+" drops the inner one.
+      .select("-extractedText -chunks +chunks.embedding");
+
   /** The only query that also loads the embeddings */
   public findChunks = async (documentId: string): Promise<Chunk[]> => {
     const document = await DocumentModel.findById(documentId)
