@@ -1,5 +1,6 @@
 import type { UploadApiOptions, UploadApiResponse } from "cloudinary";
 import { cloudinary } from "../config";
+import { uploadToCloudinary } from "../utils/uploadToCloudinary";
 
 const FOLDER = "ai-learning-assistant";
 
@@ -34,22 +35,6 @@ interface StoredFiles extends Partial<Thumbnail> {
   cloudinaryPublicId: string;
 }
 
-const upload = (file: Buffer, options: UploadApiOptions) =>
-  new Promise<UploadApiResponse>((resolve, reject) => {
-    cloudinary.uploader
-      .upload_stream(
-        // A failed upload also rejects a promise inside the SDK that nobody can
-        // catch, and an unhandled rejection stops the server
-        { ...options, disable_promises: true },
-        (error, result) => {
-          if (error || !result)
-            reject(error || new Error("Cloudinary upload failed"));
-          else resolve(result);
-        }
-      )
-      .end(file);
-  });
-
 const toThumbnail = (result: UploadApiResponse): Thumbnail => ({
   thumbnailUrl: result.secure_url,
   thumbnailPublicId: result.public_id,
@@ -67,7 +52,7 @@ class DocumentStorageService {
   public store = async (file: Buffer): Promise<StoredFiles> => {
     const thumbnailUpload = this.createThumbnail(file);
     try {
-      const pdf = await upload(file, {
+      const pdf = await uploadToCloudinary(file, {
         resource_type: "raw",
         folder: FOLDER,
         format: "pdf",
@@ -103,7 +88,7 @@ class DocumentStorageService {
 
   private createThumbnail = async (file: Buffer): Promise<Thumbnail | null> => {
     try {
-      return toThumbnail(await upload(file, THUMBNAIL_OPTIONS));
+      return toThumbnail(await uploadToCloudinary(file, THUMBNAIL_OPTIONS));
     } catch (error) {
       console.error("Thumbnail failed, the card shows an icon", error);
       return null;

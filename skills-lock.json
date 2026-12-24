@@ -28,11 +28,27 @@
       "source": "mongodb/agent-skills",
       "sourceType": "github"
     },
+    "node": {
+      "commit": "80b0da77af6efaed18e8741d9905cac5b95ead08",
+      "computedHash": "00efdd7392ec937a8db0a33f5562a74af20e67504002ad18c83996b1726596e6",
+      "installMode": "copy",
+      "skillPath": "skills/node/SKILL.md",
+      "source": "mcollina/skills",
+      "sourceType": "github"
+    },
     "nodejs-backend-patterns": {
       "commit": "1f81e6c0ec110edb0886e731aefe325604aac4a7",
       "computedHash": "e478380e9c9d245d0c4caf6574d00934aca71fc62101e571262cdd26f958f4f1",
       "skillPath": "plugins/javascript-typescript/skills/nodejs-backend-patterns/SKILL.md",
       "source": "wshobson/agents",
+      "sourceType": "github"
+    },
+    "performance-optimization": {
+      "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
+      "computedHash": "64374f391b405b10ade944ee223c1145942f1dd3ef088d5502da5c7d0d6a0a97",
+      "installMode": "copy",
+      "skillPath": "skills/performance-optimization/SKILL.md",
+      "source": "addyosmani/agent-skills",
       "sourceType": "github"
     }
   },
