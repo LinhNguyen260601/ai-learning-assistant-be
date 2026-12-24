@@ -1,14 +1,14 @@
-import mongoose from "mongoose";
 import {
   documentRepository,
   flashcardRepository,
   quizRepository,
   studyDayRepository,
 } from "../repositories";
-import { Document, Flashcard, Quiz } from "../models";
+import { Document } from "../models";
+import type { QuizScore } from "../repositories/quiz.repository";
 import { STATUS_CODES } from "../constants";
-import type { DocumentEntity, QuizEntity, Response } from "../types";
-import { countStreak, getQuizScore, getToday, isDue } from "../utils";
+import type { DocumentEntity, Response } from "../types";
+import { countStreak, getToday } from "../utils";
 
 class ProgressService {
   public getDashboard = async (
@@ -30,78 +30,33 @@ class ProgressService {
       };
       recentActivity: {
         documents: DocumentEntity[];
-        quizzes: QuizEntity[];
+        quizzes: QuizScore[];
       };
     }>
   > => {
     try {
-      // Get counts
-      const totalDocuments = await documentRepository.getTotalDocuments(userId);
-      const totalFlashcardSets =
-        await flashcardRepository.getTotalFlashcardSets(userId);
-      const totalQuizzes = await quizRepository.getQuizCount({
-        userId: new mongoose.Types.ObjectId(userId),
-      });
-      const completedQuizzes = await quizRepository.getQuizCount({
-        userId: new mongoose.Types.ObjectId(userId),
-        completedAt: { $ne: null } as any,
-      });
-
-      // Get flashcard statstics
-      const flashcardSets = await Flashcard.find({ userId });
-      let totalFlashcards = 0;
-      let reviewedFlashcards = 0;
-      let starredFlashcards = 0;
-      let dueFlashcards = 0;
       const today = getToday(timeZone);
+      const [totalDocuments, cards, quizzes, recentDocuments, studyDays] =
+        await Promise.all([
+          documentRepository.getTotalDocuments(userId),
+          flashcardRepository.getCardCounts(userId, today),
+          quizRepository.getScores(userId),
+          Document.find({ userId })
+            .sort({ lastAccessed: -1 })
+            .limit(5)
+            .select("title fileName lastAccessed status"),
+          studyDayRepository.getDays(userId),
+        ]);
 
-      flashcardSets.forEach((flashcardSet) => {
-        totalFlashcards += flashcardSet.cards.length;
-        reviewedFlashcards += flashcardSet.cards.filter(
-          (card) => card.reviewCount > 0
-        ).length;
-        starredFlashcards += flashcardSet.cards.filter(
-          (card) => card.isStarred
-        ).length;
-        dueFlashcards += flashcardSet.cards.filter((card) =>
-          isDue(card, today)
-        ).length;
-      });
-
-      // Get quiz statstics
-      const quizzes = await Quiz.find({ userId });
-      const scores = new Map(quizzes.map((quiz) => [quiz.id, getQuizScore(quiz)]));
       // A quiz nobody has taken yet has no score to count
-      const takenScores = quizzes
-        .filter((quiz) => quiz.completedAt)
-        .map((quiz) => scores.get(quiz.id) ?? 0);
+      const takenQuizzes = quizzes.filter((quiz) => quiz.completedAt);
       const averageScore =
-        takenScores.length > 0
+        takenQuizzes.length > 0
           ? Math.round(
-              takenScores.reduce((acc, score) => acc + score, 0) /
-                takenScores.length
+              takenQuizzes.reduce((sum, { score }) => sum + score, 0) /
+                takenQuizzes.length
             )
           : 0;
-
-      //  Recent activity
-      const recentDocuments = await Document.find({ userId })
-        .sort({ lastAccessed: -1 })
-        .limit(5)
-        .select("title fileName lastAccessed status");
-
-      const recentQuizzes = await Quiz.find({ userId })
-        .sort({ createdAt: -1 })
-        .limit(5)
-        .populate("documentId", "title")
-        .select("title score totalQuestions completedAt");
-      recentQuizzes.forEach((quiz) => {
-        quiz.score = scores.get(quiz.id) ?? quiz.score;
-      });
-
-      const studyStreak = countStreak(
-        await studyDayRepository.getDays(userId),
-        today
-      );
 
       return {
         success: true,
@@ -110,19 +65,19 @@ class ProgressService {
         data: {
           overview: {
             totalDocuments,
-            totalFlashcardSets,
-            totalFlashcards,
-            reviewedFlashcards,
-            starredFlashcards,
-            dueFlashcards,
-            totalQuizzes,
-            completedQuizzes,
+            totalFlashcardSets: cards.sets,
+            totalFlashcards: cards.total,
+            reviewedFlashcards: cards.reviewed,
+            starredFlashcards: cards.starred,
+            dueFlashcards: cards.due,
+            totalQuizzes: quizzes.length,
+            completedQuizzes: takenQuizzes.length,
             averageScore,
-            studyStreak,
+            studyStreak: countStreak(studyDays, today),
           },
           recentActivity: {
             documents: recentDocuments,
-            quizzes: recentQuizzes,
+            quizzes: quizzes.slice(0, 5),
           },
         },
       };

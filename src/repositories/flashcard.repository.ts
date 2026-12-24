@@ -7,7 +7,15 @@ import type {
   CreateFlashcardDTO,
 } from "../types";
 import { STATUS_CODES } from "../constants";
-import { scheduleReview, type Rating } from "../utils/schedule";
+import { scheduleReview, type Day, type Rating } from "../utils/schedule";
+
+interface CardCounts {
+  sets: number;
+  total: number;
+  reviewed: number;
+  starred: number;
+  due: number;
+}
 
 class FlashcardRepository {
   public deleteFlashcard = async (
@@ -169,6 +177,34 @@ class FlashcardRepository {
     return flashcardCount;
   };
 
+  /** Counts a user's cards in the database, which avoids loading them all */
+  public getCardCounts = async (
+    userId: string,
+    today: Day
+  ): Promise<CardCounts> => {
+    const countCards = (cond: unknown) => ({
+      $sum: { $size: { $filter: { input: "$cards", as: "card", cond } } },
+    });
+    const [counts] = await Flashcard.aggregate<CardCounts>([
+      { $match: { userId: new mongoose.Types.ObjectId(userId) } },
+      {
+        $group: {
+          _id: null,
+          sets: { $sum: 1 },
+          total: { $sum: { $size: "$cards" } },
+          reviewed: countCards({ $gt: ["$$card.reviewCount", 0] }),
+          starred: countCards({ $eq: ["$$card.isStarred", true] }),
+          // Same rule as isDue: a card that was never rated is due too
+          due: countCards({
+            $lte: [{ $ifNull: ["$$card.dueDay", ""] }, today],
+          }),
+        },
+      },
+      { $project: { _id: 0 } },
+    ]);
+    return counts ?? { sets: 0, total: 0, reviewed: 0, starred: 0, due: 0 };
+  };
+
   public createFlashcardSet = async (
     payload: CreateFlashcardDTO
   ): Promise<FlashcardEntity> => {
@@ -184,13 +220,6 @@ class FlashcardRepository {
       userId: new mongoose.Types.ObjectId(userId),
       documentId,
     });
-  };
-
-  public getTotalFlashcardSets = async (userId: string): Promise<number> => {
-    const totalFlashcardSets = await Flashcard.countDocuments({
-      userId: new mongoose.Types.ObjectId(userId),
-    });
-    return totalFlashcardSets;
   };
 }
 

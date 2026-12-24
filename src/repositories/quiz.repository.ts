@@ -3,6 +3,11 @@ import { Quiz } from "../models";
 import type { CreateQuizDTO, QuizEntity } from "../types";
 import { getQuizScore } from "../utils/quizAnswers";
 
+export type QuizScore = Pick<
+  QuizEntity,
+  "_id" | "title" | "documentId" | "score" | "totalQuestions" | "completedAt"
+>;
+
 class QuizRepository {
   public createQuiz = async (payload: CreateQuizDTO): Promise<QuizEntity> => {
     const quiz = (await Quiz.create(payload as any)) as any;
@@ -45,6 +50,23 @@ class QuizRepository {
     return (quizzes as QuizEntity[]).map((quiz) => ({
       ...quiz,
       score: getQuizScore(quiz),
+    }));
+  };
+
+  /** A user's quizzes, newest first, with only what a score needs */
+  public getScores = async (userId: string): Promise<QuizScore[]> => {
+    const quizzes = await Quiz.find({
+      userId: new mongoose.Types.ObjectId(userId),
+    })
+      .select(
+        "title documentId score totalQuestions completedAt questions.options questions.correctAnswer userAnswers.questionIndex userAnswers.selectedAnswer"
+      )
+      .sort({ createdAt: -1 })
+      .lean();
+    return quizzes.map(({ questions, userAnswers, ...quiz }) => ({
+      ...quiz,
+      score: getQuizScore({ ...quiz, questions, userAnswers }),
+      completedAt: quiz.completedAt ?? null,
     }));
   };
 
