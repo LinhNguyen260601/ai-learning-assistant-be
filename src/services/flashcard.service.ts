@@ -73,13 +73,10 @@ class FlashcardService {
     timeZone?: string
   ): Promise<Response<{ cards: DueCard[]; total: number }>> => {
     const today = getToday(timeZone);
-    const [{ data: flashcardSets }, documents] = await Promise.all([
+    const [{ data: flashcardSets }, titles] = await Promise.all([
       flashcardRepository.getAllFlashcardSets(userId),
-      documentRepository.findDocumentsByUserId(userId),
+      documentRepository.findTitles(userId),
     ]);
-    const titles = new Map(
-      documents.map(({ _id, title }) => [String(_id), title])
-    );
 
     const cards = flashcardSets
       .flatMap(({ cards, documentId }) =>
