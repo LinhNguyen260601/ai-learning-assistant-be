@@ -34,7 +34,7 @@ app.use(express.urlencoded({ extended: true }));
 // Static folder for uploading files
 app.use("/uploads", express.static(path.resolve("uploads")));
 
-// Health check (used by the keep-alive workflow and uptime monitors)
+// Health check (pinged by cron-job.org to keep the API awake during the day)
 app.get("/api/health", (_req, res) => {
   const dbConnected = mongoose.connection.readyState === 1;
   res.status(dbConnected ? 200 : 503).json({
