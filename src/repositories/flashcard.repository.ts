@@ -212,6 +212,17 @@ class FlashcardRepository {
     return flashcardSet.toObject() as FlashcardEntity;
   };
 
+  /** How many flashcard sets each of a user's documents has, by document id */
+  public countByDocument = async (
+    userId: string
+  ): Promise<Map<string, number>> => {
+    const counts = await Flashcard.aggregate<{ _id: string; count: number }>([
+      { $match: { userId: new mongoose.Types.ObjectId(userId) } },
+      { $group: { _id: "$documentId", count: { $sum: 1 } } },
+    ]);
+    return new Map(counts.map(({ _id, count }) => [_id, count]));
+  };
+
   public deleteByDocumentId = async (
     userId: string,
     documentId: string
