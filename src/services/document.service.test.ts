@@ -152,3 +152,37 @@ test("refuses a retry when the document cannot be claimed", async () => {
   );
   assert.equal(fetchFile.mock.callCount(), 0);
 });
+
+test("a result that cannot be saved ends as failed, not stuck", async () => {
+  mockIndex();
+  const saved: Partial<DocumentEntity>[] = [];
+  mock.method(documentRepository, "claimForRetry", (async () => ({
+    filePath: "https://cdn/a.pdf",
+  })) as never);
+  mock.method(
+    globalThis,
+    "fetch",
+    (async () => new Response(new Uint8Array(makePdf("Cells divide")))) as never
+  );
+  const secondSave = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("saved only once")), 5000);
+    mock.method(documentRepository, "finishProcessing", (async (
+      _id: string,
+      _startedAt: Date,
+      payload: Partial<DocumentEntity>
+    ) => {
+      saved.push(payload);
+      if (saved.length === 1) throw new Error("document too large");
+      clearTimeout(timer);
+      resolve();
+    }) as never);
+  });
+
+  await documentService.retryDocument(ID, ID);
+  await secondSave;
+  assert.equal(saved[0]!.status, DocumentStatus.READY);
+  assert.deepEqual(saved[1], {
+    status: DocumentStatus.FAILED,
+    failureReason: FailureReason.UNREADABLE,
+  });
+});

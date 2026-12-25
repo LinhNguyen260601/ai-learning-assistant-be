@@ -122,7 +122,20 @@ class DocumentService {
   ): Promise<void> => {
     try {
       const result = await this.readPDF(documentId, loadFile);
-      await documentRepository.finishProcessing(documentId, startedAt, result);
+      try {
+        await documentRepository.finishProcessing(
+          documentId,
+          startedAt,
+          result
+        );
+      } catch (error) {
+        // The text may be too large to store, but a failure still fits
+        console.error("Could not save the PDF's text", error);
+        await documentRepository.finishProcessing(documentId, startedAt, {
+          status: DocumentStatus.FAILED,
+          failureReason: FailureReason.UNREADABLE,
+        });
+      }
     } catch (error) {
       // The database is down. The document counts as stuck after a while.
       console.error("Could not save how PDF processing ended", error);
