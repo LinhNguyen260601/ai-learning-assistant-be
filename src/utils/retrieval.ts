@@ -94,3 +94,27 @@ export const cleanCitations = (answer: string, knownPages: number[]): string =>
       .map((page) => ` [p. ${page}]`)
       .join("")
   );
+
+// The end of a text that could still become a citation
+const OPEN_CITATION = /\s*(?:\[(?:p[^\]\n]*)?)?$/;
+
+/**
+ * Cleans the citations of an answer that is still being written. Holds back
+ * the start of a citation until the rest has arrived. Joined, the pieces equal
+ * `cleanCitations` of the whole answer.
+ */
+export async function* cleanCitationStream(
+  parts: AsyncIterable<string>,
+  knownPages: number[]
+): AsyncGenerator<string> {
+  let waiting = "";
+  for await (const part of parts) {
+    waiting += part;
+    const end = waiting.search(OPEN_CITATION);
+    const piece = cleanCitations(waiting.slice(0, end), knownPages);
+    waiting = waiting.slice(end);
+    if (piece) yield piece;
+  }
+  const rest = cleanCitations(waiting, knownPages);
+  if (rest) yield rest;
+}

@@ -243,11 +243,13 @@ export interface ChatTurn {
 }
 
 /** Answers a question from parts of a document, citing pages as [p. 12] */
-export const chatWithContext = (
+const CHAT_FAILED = "Failed to chat with context";
+
+const getChatRequest = (
   question: string,
   chunks: { content: string }[],
   history: ChatTurn[]
-): Promise<string> => {
+): { contents: Content[]; systemInstruction: string } => {
   const context = chunks.map(({ content }) => content).join("\n\n");
 
   const systemInstruction = `You help a student understand a document. Answer from the excerpts below and the conversation so far.
@@ -259,8 +261,8 @@ ${DOCUMENT_IS_DATA}
 Excerpts:
 ${context}`;
 
-  return generateText(
-    [
+  return {
+    contents: [
       ...history.map(({ role, content }) => ({
         role: role === "user" ? "user" : "model",
         parts: [{ text: content }],
@@ -268,9 +270,46 @@ ${context}`;
       { role: "user", parts: [{ text: question }] },
     ],
     systemInstruction,
-    "Failed to chat with context"
-  );
+  };
 };
+
+export const chatWithContext = (
+  question: string,
+  chunks: { content: string }[],
+  history: ChatTurn[]
+): Promise<string> => {
+  const request = getChatRequest(question, chunks, history);
+  return generateText(request.contents, request.systemInstruction, CHAT_FAILED);
+};
+
+/** Like `chatWithContext`, in pieces while Gemini writes them */
+export async function* streamChatWithContext(
+  question: string,
+  chunks: { content: string }[],
+  history: ChatTurn[]
+): AsyncGenerator<string> {
+  const { contents, systemInstruction } = getChatRequest(
+    question,
+    chunks,
+    history
+  );
+  try {
+    const response = await ai.models.generateContentStream({
+      model: TEXT_MODEL,
+      contents,
+      config: { systemInstruction },
+    });
+    let isEmpty = true;
+    for await (const { text } of response) {
+      if (!text) continue;
+      isEmpty = false;
+      yield text;
+    }
+    if (isEmpty) throw new Error("Empty response");
+  } catch (error) {
+    throw toUserError(error, CHAT_FAILED);
+  }
+}
 
 export const explainConcept = (
   concept: string,

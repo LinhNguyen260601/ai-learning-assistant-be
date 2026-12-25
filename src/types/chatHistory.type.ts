@@ -15,3 +15,16 @@ export interface CreateChatHistoryDTO {
     relevantChunks: number[];
   }[];
 }
+
+export interface ChatAnswer {
+  question: string;
+  answer: string;
+  relevantChunks: number[];
+  chatHistoryId: string;
+}
+
+/** One line of a streamed answer */
+export type ChatEvent =
+  | { type: "text"; text: string }
+  | { type: "done"; data: ChatAnswer }
+  | { type: "error"; message: string };
