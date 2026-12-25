@@ -7,13 +7,29 @@ import {
   flashcardRepository,
   quizRepository,
 } from "../repositories";
-import { DocumentStatus, type DocumentEntity, type Response } from "../types";
-import { extractTextFromPdf } from "../utils";
+import {
+  DocumentStatus,
+  FailureReason,
+  type DocumentEntity,
+  type Response,
+} from "../types";
+import { extractTextFromPdf, splitPages, withCurrentStatus } from "../utils";
 import documentIndexService from "./documentIndex.service";
 import documentStorageService, {
   getRawPublicId,
 } from "./documentStorage.service";
 import mongoose from "mongoose";
+
+const DOWNLOAD_TIMEOUT_MS = 60_000;
+
+const downloadFile = async (url: string): Promise<Buffer> => {
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+  });
+  if (!response.ok)
+    throw new Error(`Could not download the PDF: ${response.status}`);
+  return Buffer.from(await response.arrayBuffer());
+};
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -44,6 +60,8 @@ class DocumentService {
 
       const storedFiles = await documentStorageService.store(file.buffer);
 
+      const startedAt = new Date();
+
       // Create document record
       const document = await documentRepository.createDocument({
         userId: new mongoose.Types.ObjectId(userId),
@@ -51,13 +69,14 @@ class DocumentService {
         fileName: file.originalname,
         ...storedFiles,
         status: DocumentStatus.PROCESSING,
+        processingStartedAt: startedAt,
       });
 
       // Process PDF in background (in production, use a queue like Bull)
-      this.processPDF(document._id.toString(), file.buffer).catch(
-        (error: unknown) => {
-          console.error("PDF processing failed", error);
-        }
+      void this.processPDF(
+        document._id.toString(),
+        startedAt,
+        async () => file.buffer
       );
 
       return {
@@ -71,28 +90,79 @@ class DocumentService {
     }
   };
 
+  /** Answers right away; the PDF is read in the background, as after an upload */
+  public retryDocument = async (id: string, userId: string) => {
+    const startedAt = new Date();
+    const document = await documentRepository.claimForRetry(
+      id,
+      userId,
+      startedAt
+    );
+    if (!document)
+      return {
+        success: false,
+        statusCode: STATUS_CODES.NOT_FOUND,
+        message: "Document not found or cannot be processed again",
+      };
+
+    void this.processPDF(id, startedAt, () => downloadFile(document.filePath));
+
+    return {
+      success: true,
+      statusCode: STATUS_CODES.OK,
+      message: "Processing the document again",
+    };
+  };
+
+  /** Reads the PDF and saves the result. Never throws, so it can run alone. */
   private processPDF = async (
     documentId: string,
-    fileBuffer: Buffer
+    startedAt: Date,
+    loadFile: () => Promise<Buffer>
   ): Promise<void> => {
     try {
-      const { text } = await extractTextFromPdf(fileBuffer);
+      const result = await this.readPDF(documentId, loadFile);
+      try {
+        await documentRepository.finishProcessing(
+          documentId,
+          startedAt,
+          result
+        );
+      } catch (error) {
+        // The text may be too large to store, but a failure still fits
+        console.error("Could not save the PDF's text", error);
+        await documentRepository.finishProcessing(documentId, startedAt, {
+          status: DocumentStatus.FAILED,
+          failureReason: FailureReason.UNREADABLE,
+        });
+      }
+    } catch (error) {
+      // The database is down. The document counts as stuck after a while.
+      console.error("Could not save how PDF processing ended", error);
+    }
+  };
+
+  private readPDF = async (
+    documentId: string,
+    loadFile: () => Promise<Buffer>
+  ): Promise<Partial<DocumentEntity>> => {
+    try {
+      const { text } = await extractTextFromPdf(await loadFile());
+      // A scan still has page markers, so the raw text is not empty
+      if (splitPages(text).length === 0)
+        return {
+          status: DocumentStatus.FAILED,
+          failureReason: FailureReason.NO_TEXT,
+        };
 
       await documentIndexService.index(documentId, text);
-
-      // Update document
-      await documentRepository.updateDocument(documentId, {
-        extractedText: text,
-        status: DocumentStatus.READY,
-      });
-
-      console.log(`PDF processed successfully for document ${documentId}`);
+      return { status: DocumentStatus.READY, extractedText: text };
     } catch (error) {
       console.error("PDF processing failed", error);
-      await documentRepository.updateDocument(documentId, {
+      return {
         status: DocumentStatus.FAILED,
-      });
-      throw error;
+        failureReason: FailureReason.UNREADABLE,
+      };
     }
   };
 
@@ -115,7 +185,7 @@ class DocumentService {
         statusCode: STATUS_CODES.OK,
         message: "Documents fetched successfully",
         data: {
-          documents,
+          documents: documents.map((document) => withCurrentStatus(document)),
           count: documents.length,
         },
       };
@@ -161,7 +231,7 @@ class DocumentService {
         success: true,
         statusCode: STATUS_CODES.OK,
         message: "Document fetched successfully",
-        data: documentData,
+        data: withCurrentStatus(documentData),
       };
     } catch (error) {
       throw error;

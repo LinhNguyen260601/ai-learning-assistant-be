@@ -7,6 +7,11 @@ export enum DocumentStatus {
   FAILED = "failed",
 }
 
+export enum FailureReason {
+  UNREADABLE = "unreadable",
+  NO_TEXT = "no_text",
+}
+
 export type DocumentEntity = Omit<
   InferSchemaType<typeof Document.schema>,
   "createdAt" | "updatedAt"
