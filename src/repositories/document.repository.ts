@@ -27,6 +27,18 @@ class DocumentRepository {
       // leaves out both a field and its parent. The "+" drops the inner one.
       .select("-extractedText -chunks +chunks.embedding");
 
+  /** Checks without loading the document's text, which can be megabytes */
+  public isOwnedBy = async (
+    documentId: string,
+    userId: string
+  ): Promise<boolean> =>
+    Boolean(
+      await DocumentModel.exists({
+        _id: documentId,
+        userId: new mongoose.Types.ObjectId(userId),
+      })
+    );
+
   /** The only query that also loads the embeddings */
   public findChunks = async (documentId: string): Promise<Chunk[]> => {
     const document = await DocumentModel.findById(documentId)

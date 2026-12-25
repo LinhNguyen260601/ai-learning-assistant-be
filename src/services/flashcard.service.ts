@@ -1,4 +1,4 @@
-import { isValidObjectId } from "mongoose";
+import mongoose, { isValidObjectId } from "mongoose";
 import { STATUS_CODES } from "../constants";
 import {
   documentRepository,
@@ -30,6 +30,11 @@ const NOT_FOUND = {
   success: false,
   statusCode: STATUS_CODES.NOT_FOUND,
   message: "Flashcard not found",
+};
+
+const DOCUMENT_NOT_FOUND = {
+  ...NOT_FOUND,
+  message: "Document not found",
 };
 
 const badRequest = (message: string) => ({
@@ -168,6 +173,33 @@ class FlashcardService {
     } catch (error) {
       throw error;
     }
+  };
+
+  /** Saves the set and its first card together, so no set is left empty */
+  public createSet = async (
+    userId: string,
+    body: unknown
+  ): Promise<Response<FlashcardEntity>> => {
+    const { documentId } = (body ?? {}) as Record<string, unknown>;
+    // The type check matters: isValidObjectId accepts numbers too
+    if (typeof documentId !== "string" || !isValidObjectId(documentId))
+      return DOCUMENT_NOT_FOUND;
+    const input = parseCardInput(body);
+    if ("error" in input) return badRequest(input.error);
+    if (!(await documentRepository.isOwnedBy(documentId, userId)))
+      return DOCUMENT_NOT_FOUND;
+
+    const data = await flashcardRepository.createFlashcardSet({
+      userId: new mongoose.Types.ObjectId(userId),
+      documentId,
+      cards: [input.card],
+    });
+    return {
+      success: true,
+      statusCode: STATUS_CODES.CREATED,
+      message: "Card added to a new set",
+      data,
+    };
   };
 
   public addCard = async (
