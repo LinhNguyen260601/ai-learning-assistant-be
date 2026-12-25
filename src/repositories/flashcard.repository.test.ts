@@ -99,3 +99,45 @@ test("returns nothing when the card is not there", async () => {
   mockUpdate(null);
   assert.equal(await flashcardRepository.deleteCard(SET, CARD, USER), null);
 });
+
+const mockCard = (card: object | null) =>
+  mock.method(
+    Flashcard.collection,
+    "findOne",
+    (async () => card && { _id: SET, cards: [card] }) as never
+  );
+
+test("stars a card by its id, whatever its position is by then", async () => {
+  for (const isStarred of [false, true]) {
+    mockCard({ _id: CARD, isStarred });
+    const update = mockUpdate();
+
+    const response = await flashcardRepository.toggleStarFlashcard(CARD, USER);
+
+    const { filter, changes } = getCall(update);
+    assert.equal(String(filter.userId), USER);
+    assert.equal(String(filter["cards._id"]), CARD);
+    assert.equal(changes.$set["cards.$.isStarred"], !isStarred);
+    assert.equal(response.statusCode, 200);
+    assert.equal(
+      response.message,
+      isStarred ? "Flashcard unstarred" : "Flashcard starred"
+    );
+    mock.restoreAll();
+  }
+});
+
+test("cannot star a card that is not there", async () => {
+  mockCard(null);
+  const update = mockUpdate(null);
+  const response = await flashcardRepository.toggleStarFlashcard(CARD, USER);
+  assert.equal(response.statusCode, 404);
+  assert.equal(update.mock.callCount(), 0);
+});
+
+test("cannot star a card that was deleted a moment ago", async () => {
+  mockCard({ _id: CARD, isStarred: false });
+  mockUpdate(null);
+  const response = await flashcardRepository.toggleStarFlashcard(CARD, USER);
+  assert.equal(response.statusCode, 404);
+});

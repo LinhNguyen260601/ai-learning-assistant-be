@@ -47,39 +47,36 @@ class FlashcardRepository {
     cardId: string,
     userId: string
   ): Promise<Response<FlashcardEntity>> => {
-    const flashcardSet = await Flashcard.findOne({
+    const query = {
       userId: new mongoose.Types.ObjectId(userId),
       "cards._id": new mongoose.Types.ObjectId(cardId),
-    });
+    };
+    const card = (await Flashcard.findOne(query, { "cards.$": 1 }).lean())
+      ?.cards[0];
+    const isStarred = !card?.isStarred;
 
-    if (!flashcardSet) {
+    // Finds the card by its id again. Its position may have changed, because
+    // cards can be deleted
+    const data =
+      card &&
+      (await Flashcard.findOneAndUpdate(
+        query,
+        { $set: { "cards.$.isStarred": isStarred } },
+        { new: true }
+      ).lean());
+
+    if (!data)
       return {
         success: false,
         statusCode: STATUS_CODES.NOT_FOUND,
         message: "Flashcard not found",
       };
-    }
-
-    const card = flashcardSet.cards.find(
-      (c) => c._id.toString() === cardId.toString()
-    );
-
-    if (!card) {
-      return {
-        success: false,
-        statusCode: STATUS_CODES.NOT_FOUND,
-        message: "Card not found",
-      };
-    }
-
-    card.isStarred = !card.isStarred;
-    const updatedFlashCardSet = await flashcardSet.save();
 
     return {
       success: true,
       statusCode: STATUS_CODES.OK,
-      message: `Flashcard ${card.isStarred ? "starred" : "unstarred"}`,
-      data: updatedFlashCardSet.toObject() as FlashcardEntity,
+      message: `Flashcard ${isStarred ? "starred" : "unstarred"}`,
+      data,
     };
   };
 
