@@ -106,6 +106,18 @@ class DocumentRepository {
     return document;
   };
 
+  /** Saves how a run ended, unless a newer run has replaced it */
+  public finishProcessing = async (
+    documentId: string,
+    startedAt: Date,
+    payload: Partial<DocumentEntity>
+  ): Promise<void> => {
+    await DocumentModel.updateOne(
+      { _id: documentId, processingStartedAt: startedAt },
+      payload
+    );
+  };
+
   public getTotalDocuments = async (userId: string): Promise<number> => {
     const totalDocuments = await DocumentModel.countDocuments({
       userId: new mongoose.Types.ObjectId(userId),

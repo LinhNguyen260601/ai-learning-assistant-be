@@ -1,5 +1,5 @@
 import { model, Schema } from "mongoose";
-import { DocumentStatus } from "../types";
+import { DocumentStatus, FailureReason } from "../types";
 
 const documentSchema = new Schema(
   {
@@ -72,6 +72,13 @@ const documentSchema = new Schema(
         DocumentStatus.FAILED,
       ],
       default: DocumentStatus.PROCESSING,
+    },
+    // Also names the run: only the latest one may save its result
+    processingStartedAt: Date,
+    // Only for failed documents. Older ones do not have it.
+    failureReason: {
+      type: String,
+      enum: [FailureReason.UNREADABLE, FailureReason.NO_TEXT],
     },
   },
   {
