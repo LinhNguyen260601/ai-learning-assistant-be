@@ -4,6 +4,7 @@ import type {
   FlashcardEntity,
   Response,
   Difficulty,
+  CardInput,
   CreateFlashcardDTO,
 } from "../types";
 import { STATUS_CODES } from "../constants";
@@ -211,6 +212,49 @@ class FlashcardRepository {
     const flashcardSet = await Flashcard.create(payload);
     return flashcardSet.toObject() as FlashcardEntity;
   };
+
+  /** Adds a new card to a set. Null when the user has no such set */
+  public addCard = async (
+    setId: string,
+    userId: string,
+    card: CardInput
+  ): Promise<FlashcardEntity | null> =>
+    Flashcard.findOneAndUpdate(
+      { _id: setId, userId },
+      { $push: { cards: card } },
+      { new: true }
+    ).lean();
+
+  /** Changes what a card says. Its reviews, star and topic stay as they were */
+  public updateCard = async (
+    setId: string,
+    cardId: string,
+    userId: string,
+    { question, answer, difficulty }: CardInput
+  ): Promise<FlashcardEntity | null> =>
+    Flashcard.findOneAndUpdate(
+      { _id: setId, userId, "cards._id": cardId },
+      {
+        $set: {
+          "cards.$.question": question,
+          "cards.$.answer": answer,
+          ...(difficulty && { "cards.$.difficulty": difficulty }),
+        },
+      },
+      { new: true }
+    ).lean();
+
+  /** Deletes one card. The set stays, even without cards */
+  public deleteCard = async (
+    setId: string,
+    cardId: string,
+    userId: string
+  ): Promise<FlashcardEntity | null> =>
+    Flashcard.findOneAndUpdate(
+      { _id: setId, userId, "cards._id": cardId },
+      { $pull: { cards: { _id: cardId } } },
+      { new: true }
+    ).lean();
 
   /** How many flashcard sets each of a user's documents has, by document id */
   public countByDocument = async (

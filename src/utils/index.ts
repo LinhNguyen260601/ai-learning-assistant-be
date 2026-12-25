@@ -10,3 +10,4 @@ export * from "./schedule";
 export * from "./topics";
 export * from "./documentStatus";
 export * from "./uploadToCloudinary";
+export * from "./cardInput";

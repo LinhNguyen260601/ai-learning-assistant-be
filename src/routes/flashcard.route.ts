@@ -13,5 +13,8 @@ flashcardRouter.get("/:documentId", flashcardController.getFlashcards);
 flashcardRouter.post("/:cardId/review", flashcardController.reviewFlashcard);
 flashcardRouter.put("/:cardId/star", flashcardController.toggleStarFlashcard);
 flashcardRouter.delete("/:id", flashcardController.deleteFlashcard);
+flashcardRouter.post("/:id/cards", flashcardController.addCard);
+flashcardRouter.put("/:id/cards/:cardId", flashcardController.updateCard);
+flashcardRouter.delete("/:id/cards/:cardId", flashcardController.deleteCard);
 
 export default flashcardRouter;

@@ -1,3 +1,4 @@
+import { isValidObjectId } from "mongoose";
 import { STATUS_CODES } from "../constants";
 import {
   documentRepository,
@@ -5,7 +6,7 @@ import {
   studyDayRepository,
 } from "../repositories";
 import type { FlashcardEntity, Response } from "../types";
-import { compareDue, getToday, isDue, isRating } from "../utils";
+import { compareDue, getToday, isDue, isRating, parseCardInput } from "../utils";
 
 /** Cards in one review session */
 const SESSION_SIZE = 20;
@@ -24,6 +25,18 @@ type DueCard = Pick<
   documentId: string;
   documentTitle: string;
 };
+
+const NOT_FOUND = {
+  success: false,
+  statusCode: STATUS_CODES.NOT_FOUND,
+  message: "Flashcard not found",
+};
+
+const badRequest = (message: string) => ({
+  success: false,
+  statusCode: STATUS_CODES.BAD_REQUEST,
+  message,
+});
 
 class FlashcardService {
   public getFlashcards = async (
@@ -155,6 +168,69 @@ class FlashcardService {
     } catch (error) {
       throw error;
     }
+  };
+
+  public addCard = async (
+    userId: string,
+    setId: string | undefined,
+    body: unknown
+  ): Promise<Response<FlashcardEntity>> => {
+    if (!setId || !isValidObjectId(setId)) return NOT_FOUND;
+    const input = parseCardInput(body);
+    if ("error" in input) return badRequest(input.error);
+
+    const data = await flashcardRepository.addCard(setId, userId, input.card);
+    if (!data) return NOT_FOUND;
+    return {
+      success: true,
+      statusCode: STATUS_CODES.CREATED,
+      message: "Card added",
+      data,
+    };
+  };
+
+  public updateCard = async (
+    userId: string,
+    setId: string | undefined,
+    cardId: string | undefined,
+    body: unknown
+  ): Promise<Response<FlashcardEntity>> => {
+    if (!setId || !cardId || ![setId, cardId].every(isValidObjectId))
+      return NOT_FOUND;
+    const input = parseCardInput(body);
+    if ("error" in input) return badRequest(input.error);
+
+    const data = await flashcardRepository.updateCard(
+      setId,
+      cardId,
+      userId,
+      input.card
+    );
+    if (!data) return NOT_FOUND;
+    return {
+      success: true,
+      statusCode: STATUS_CODES.OK,
+      message: "Card saved",
+      data,
+    };
+  };
+
+  public deleteCard = async (
+    userId: string,
+    setId: string | undefined,
+    cardId: string | undefined
+  ): Promise<Response<FlashcardEntity>> => {
+    if (!setId || !cardId || ![setId, cardId].every(isValidObjectId))
+      return NOT_FOUND;
+
+    const data = await flashcardRepository.deleteCard(setId, cardId, userId);
+    if (!data) return NOT_FOUND;
+    return {
+      success: true,
+      statusCode: STATUS_CODES.OK,
+      message: "Card deleted",
+      data,
+    };
   };
 }
 

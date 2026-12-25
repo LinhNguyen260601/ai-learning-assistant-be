@@ -51,6 +51,34 @@ class FlashcardController {
     );
     res.status(response.statusCode).json(response);
   });
+
+  public addCard = tryCatch(async (req: Request, res: Response) => {
+    const response = await flashcardService.addCard(
+      req.user?._id as string,
+      req.params.id,
+      req.body
+    );
+    res.status(response.statusCode).json(response);
+  });
+
+  public updateCard = tryCatch(async (req: Request, res: Response) => {
+    const response = await flashcardService.updateCard(
+      req.user?._id as string,
+      req.params.id,
+      req.params.cardId,
+      req.body
+    );
+    res.status(response.statusCode).json(response);
+  });
+
+  public deleteCard = tryCatch(async (req: Request, res: Response) => {
+    const response = await flashcardService.deleteCard(
+      req.user?._id as string,
+      req.params.id,
+      req.params.cardId
+    );
+    res.status(response.statusCode).json(response);
+  });
 }
 
 export default new FlashcardController();
