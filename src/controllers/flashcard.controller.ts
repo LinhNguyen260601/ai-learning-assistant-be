@@ -52,6 +52,14 @@ class FlashcardController {
     res.status(response.statusCode).json(response);
   });
 
+  public createSet = tryCatch(async (req: Request, res: Response) => {
+    const response = await flashcardService.createSet(
+      req.user?._id as string,
+      req.body
+    );
+    res.status(response.statusCode).json(response);
+  });
+
   public addCard = tryCatch(async (req: Request, res: Response) => {
     const response = await flashcardService.addCard(
       req.user?._id as string,

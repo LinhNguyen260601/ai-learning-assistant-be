@@ -77,3 +77,21 @@ test("claims a failed or stuck document for a retry in one step", async () => {
   assert.ok("failureReason" in changes.$unset);
   assert.deepEqual(options.projection, { filePath: 1 });
 });
+
+test("knows whether a document belongs to a user", async () => {
+  const USER = "6b2c88071bcfb31b3fcc13ce";
+  for (const found of [{ _id: ID }, null]) {
+    const findOne = mock.method(
+      Document.collection,
+      "findOne",
+      (async () => found) as never
+    );
+
+    assert.equal(await documentRepository.isOwnedBy(ID, USER), Boolean(found));
+
+    const [filter] = findOne.mock.calls[0]!.arguments as any[];
+    assert.equal(String(filter._id), ID);
+    assert.equal(String(filter.userId), USER);
+    mock.restoreAll();
+  }
+});
