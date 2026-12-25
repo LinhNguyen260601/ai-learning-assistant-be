@@ -4,6 +4,7 @@ import {
   findChunksByMeaning,
   findChunksByWords,
   cleanCitations,
+  cleanCitationStream,
 } from "./retrieval";
 
 const chunk = (chunkIndex: number, content: string, embedding?: number[]) => ({
@@ -53,4 +54,30 @@ test("splits citations of several pages", () => {
     cleanCitations("A [p. 2, p. 3, p. 9]. B [pp. 2, 3]. Use `[]` and [1].", [2, 3]),
     "A [p. 2] [p. 3]. B [p. 2] [p. 3]. Use `[]` and [1]."
   );
+});
+
+const stream = async function* (parts: string[]) {
+  yield* parts;
+};
+
+test("cleans citations the same way wherever the answer is split", async () => {
+  const answer =
+    "Yes [p. 2] [p. 9]. No[p.3]. Both [pp. 2, 3].\n\nUse `[]`, [1] and [page";
+  const expected = cleanCitations(answer, [2, 3]);
+  for (let i = 0; i <= answer.length; i++)
+    for (let j = i; j <= answer.length; j++) {
+      const parts = [answer.slice(0, i), answer.slice(i, j), answer.slice(j)];
+      const pieces: string[] = [];
+      for await (const piece of cleanCitationStream(stream(parts), [2, 3]))
+        pieces.push(piece);
+      assert.equal(pieces.join(""), expected);
+    }
+});
+
+test("holds back a citation until it is complete", async () => {
+  const pieces: string[] = [];
+  const parts = ["Water moves", " [p", ". 9", "] fast", " [p. 2", "]"];
+  for await (const piece of cleanCitationStream(stream(parts), [2]))
+    pieces.push(piece);
+  assert.deepEqual(pieces, ["Water moves", " fast", " [p. 2]"]);
 });

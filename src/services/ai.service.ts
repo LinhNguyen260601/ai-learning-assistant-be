@@ -7,6 +7,8 @@ import {
 } from "../repositories";
 import {
   DocumentStatus,
+  type ChatAnswer,
+  type ChatEvent,
   type ChatHistoryEntity,
   type FlashcardEntity,
   type QuizEntity,
@@ -14,12 +16,14 @@ import {
 } from "../types";
 import {
   chatWithContext,
+  streamChatWithContext,
   explainConcept,
   generateFlashcard,
   generateQuiz,
   generateSummary,
   pagesToPrompt,
   cleanCitations,
+  cleanCitationStream,
   getPageNumbers,
   splitPages,
 } from "../utils";
@@ -226,62 +230,58 @@ class AiService {
     }
   };
 
-  public chat = async (
+  /** Finds what an answer needs, or says why the question cannot be answered */
+  private prepareChat = async (
     body: { documentId: string; question: string },
     userId: string
   ) => {
-    try {
-      const { documentId, question } = body;
+    const { documentId, question } = body;
 
-      if (!documentId || !question)
-        return {
-          success: false,
-          statusCode: STATUS_CODES.BAD_REQUEST,
-          message: "Document ID and question are required",
-        };
+    if (!documentId || !question)
+      return {
+        success: false as const,
+        statusCode: STATUS_CODES.BAD_REQUEST,
+        message: "Document ID and question are required",
+      };
 
-      const document = await documentRepository.findDocument({
-        _id: documentId,
-        userId: new mongoose.Types.ObjectId(userId),
-        status: DocumentStatus.READY,
-      });
+    const document = await documentRepository.findDocument({
+      _id: documentId,
+      userId: new mongoose.Types.ObjectId(userId),
+      status: DocumentStatus.READY,
+    });
 
-      if (!document)
-        return {
-          success: false,
-          statusCode: STATUS_CODES.NOT_FOUND,
-          message: "Document not found or not ready",
-        };
+    if (!document)
+      return {
+        success: false as const,
+        statusCode: STATUS_CODES.NOT_FOUND,
+        message: "Document not found or not ready",
+      };
 
-      let chatHistory = await ChatHistory.findOne({
+    let chatHistory = await ChatHistory.findOne({
+      userId: new mongoose.Types.ObjectId(userId),
+      documentId: document._id,
+    });
+
+    if (!chatHistory) {
+      chatHistory = await ChatHistory.create({
         userId: new mongoose.Types.ObjectId(userId),
         documentId: document._id,
+        messages: [],
       });
+    }
 
-      if (!chatHistory) {
-        chatHistory = await ChatHistory.create({
-          userId: new mongoose.Types.ObjectId(userId),
-          documentId: document._id,
-          messages: [],
-        });
-      }
+    const history = chatHistory.messages
+      .slice(-CHAT_HISTORY_LENGTH)
+      .map(({ role, content }) => ({ role, content }));
+    const relevantChunks = await documentIndexService.findChunks(
+      document,
+      question,
+      CHAT_CHUNKS,
+      history.findLast(({ role }) => role === "user")?.content
+    );
 
-      const history = chatHistory.messages
-        .slice(-CHAT_HISTORY_LENGTH)
-        .map(({ role, content }) => ({ role, content }));
-      const relevantChunks = await documentIndexService.findChunks(
-        document,
-        question,
-        CHAT_CHUNKS,
-        history.findLast(({ role }) => role === "user")?.content
-      );
+    const saveAnswer = async (answer: string): Promise<ChatAnswer> => {
       const chunkIndices = relevantChunks.map((chunk) => chunk.chunkIndex);
-
-      const answer = cleanCitations(
-        await chatWithContext(question, relevantChunks, history),
-        relevantChunks.flatMap((chunk) => getPageNumbers(chunk.content))
-      );
-
       chatHistory.messages.push(
         {
           role: "user",
@@ -295,23 +295,70 @@ class AiService {
           relevantChunks: chunkIndices,
         }
       );
-
       await chatHistory.save();
 
       return {
-        success: true,
-        statusCode: STATUS_CODES.OK,
-        message: "Response generated successfully",
-        data: {
-          question,
-          answer,
-          relevantChunks: chunkIndices,
-          chatHistoryId: chatHistory._id.toString(),
-        },
+        question,
+        answer,
+        relevantChunks: chunkIndices,
+        chatHistoryId: chatHistory._id.toString(),
       };
-    } catch (error) {
-      throw error;
-    }
+    };
+
+    return {
+      success: true as const,
+      question,
+      history,
+      relevantChunks,
+      knownPages: relevantChunks.flatMap((chunk) =>
+        getPageNumbers(chunk.content)
+      ),
+      saveAnswer,
+    };
+  };
+
+  public chat = async (
+    body: { documentId: string; question: string },
+    userId: string
+  ) => {
+    const chat = await this.prepareChat(body, userId);
+    if (!chat.success) return chat;
+
+    const answer = cleanCitations(
+      await chatWithContext(chat.question, chat.relevantChunks, chat.history),
+      chat.knownPages
+    );
+
+    return {
+      success: true,
+      statusCode: STATUS_CODES.OK,
+      message: "Response generated successfully",
+      data: await chat.saveAnswer(answer),
+    };
+  };
+
+  /** Like `chat`, but sends the answer while it is being written */
+  public chatStream = async (
+    body: { documentId: string; question: string },
+    userId: string
+  ) => {
+    const chat = await this.prepareChat(body, userId);
+    if (!chat.success) return chat;
+
+    const writeAnswer = async function* (): AsyncGenerator<ChatEvent> {
+      const pieces = cleanCitationStream(
+        streamChatWithContext(chat.question, chat.relevantChunks, chat.history),
+        chat.knownPages
+      );
+      let answer = "";
+      for await (const text of pieces) {
+        answer += text;
+        yield { type: "text", text };
+      }
+      yield { type: "done", data: await chat.saveAnswer(answer) };
+    };
+
+    return { success: true as const, events: writeAnswer() };
   };
 
   public explainConcept = async (
