@@ -34,55 +34,23 @@ class DocumentRepository {
     return document?.chunks ?? [];
   };
 
-  public findDocumentsByUserId = async (
-    userId: string
-  ): Promise<DocumentEntity[]> => {
-    const documents: DocumentEntity[] = await DocumentModel.aggregate([
-      {
-        $match: { userId: new mongoose.Types.ObjectId(userId) },
-      },
-      {
-        $addFields: {
-          documentIdString: { $toString: "$_id" },
-        },
-      },
-      {
-        $lookup: {
-          from: "flashcards",
-          localField: "documentIdString",
-          foreignField: "documentId",
-          as: "flashcardSets",
-        },
-      },
-      {
-        $lookup: {
-          from: "quizzes",
-          localField: "documentIdString",
-          foreignField: "documentId",
-          as: "quizzes",
-        },
-      },
-      {
-        $addFields: {
-          flashcardCount: { $size: "$flashcardSets" },
-          quizCount: { $size: "$quizzes" },
-        },
-      },
-      {
-        $project: {
-          extractedText: 0,
-          chunks: 0,
-          flashcardSets: 0,
-          quizzes: 0,
-          documentIdString: 0,
-        },
-      },
-      {
-        $sort: { uploadDate: -1 },
-      },
-    ]);
+  /** A user's documents, newest first, without their text and chunks */
+  public findDocumentsByUserId = async (userId: string) =>
+    await DocumentModel.find({ userId: new mongoose.Types.ObjectId(userId) })
+      // The schema hides chunks.embedding, and MongoDB refuses a query that
+      // leaves out both a field and its parent. The "+" drops the inner one.
+      .select("-extractedText -chunks +chunks.embedding")
+      .sort({ uploadDate: -1 })
+      .lean();
 
-    return documents;
+  /** The title of each of a user's documents, by document id */
+  public findTitles = async (userId: string): Promise<Map<string, string>> => {
+    const documents = await DocumentModel.find({
+      userId: new mongoose.Types.ObjectId(userId),
+    })
+      .select("title")
+      .lean();
+    return new Map(documents.map(({ _id, title }) => [String(_id), title]));
   };
 
   public createDocument = async (

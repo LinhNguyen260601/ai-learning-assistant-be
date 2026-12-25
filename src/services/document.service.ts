@@ -100,7 +100,16 @@ class DocumentService {
     userId: string
   ): Promise<Response<{ documents: DocumentEntity[]; count: number }>> => {
     try {
-      const documents = await documentRepository.findDocumentsByUserId(userId);
+      const [savedDocuments, flashcardCounts, quizCounts] = await Promise.all([
+        documentRepository.findDocumentsByUserId(userId),
+        flashcardRepository.countByDocument(userId),
+        quizRepository.countByDocument(userId),
+      ]);
+      const documents = savedDocuments.map((document) => ({
+        ...document,
+        flashcardCount: flashcardCounts.get(String(document._id)) ?? 0,
+        quizCount: quizCounts.get(String(document._id)) ?? 0,
+      }));
       return {
         success: true,
         statusCode: STATUS_CODES.OK,

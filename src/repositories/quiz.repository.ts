@@ -19,6 +19,17 @@ class QuizRepository {
     return quizCount;
   };
 
+  /** How many quizzes each of a user's documents has, by document id */
+  public countByDocument = async (
+    userId: string
+  ): Promise<Map<string, number>> => {
+    const counts = await Quiz.aggregate<{ _id: string; count: number }>([
+      { $match: { userId: new mongoose.Types.ObjectId(userId) } },
+      { $group: { _id: "$documentId", count: { $sum: 1 } } },
+    ]);
+    return new Map(counts.map(({ _id, count }) => [_id, count]));
+  };
+
   public getQuiz = async (query: Partial<QuizEntity>) => {
     const quiz = await Quiz.findOne(query);
     return quiz;
