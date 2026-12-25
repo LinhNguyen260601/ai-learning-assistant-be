@@ -8,6 +8,13 @@ export type FlashcardEntity = Omit<
   "createdAt" | "updatedAt"
 > & { _id: string | Types.ObjectId };
 
+/** What a user can write on a card */
+export interface CardInput {
+  question: string;
+  answer: string;
+  difficulty?: Difficulty;
+}
+
 export interface CreateFlashcardDTO {
   userId: mongoose.Types.ObjectId;
   documentId: string;

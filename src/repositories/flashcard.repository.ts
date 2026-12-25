@@ -4,6 +4,7 @@ import type {
   FlashcardEntity,
   Response,
   Difficulty,
+  CardInput,
   CreateFlashcardDTO,
 } from "../types";
 import { STATUS_CODES } from "../constants";
@@ -46,39 +47,36 @@ class FlashcardRepository {
     cardId: string,
     userId: string
   ): Promise<Response<FlashcardEntity>> => {
-    const flashcardSet = await Flashcard.findOne({
+    const query = {
       userId: new mongoose.Types.ObjectId(userId),
       "cards._id": new mongoose.Types.ObjectId(cardId),
-    });
+    };
+    const card = (await Flashcard.findOne(query, { "cards.$": 1 }).lean())
+      ?.cards[0];
+    const isStarred = !card?.isStarred;
 
-    if (!flashcardSet) {
+    // Finds the card by its id again. Its position may have changed, because
+    // cards can be deleted
+    const data =
+      card &&
+      (await Flashcard.findOneAndUpdate(
+        query,
+        { $set: { "cards.$.isStarred": isStarred } },
+        { new: true }
+      ).lean());
+
+    if (!data)
       return {
         success: false,
         statusCode: STATUS_CODES.NOT_FOUND,
         message: "Flashcard not found",
       };
-    }
-
-    const card = flashcardSet.cards.find(
-      (c) => c._id.toString() === cardId.toString()
-    );
-
-    if (!card) {
-      return {
-        success: false,
-        statusCode: STATUS_CODES.NOT_FOUND,
-        message: "Card not found",
-      };
-    }
-
-    card.isStarred = !card.isStarred;
-    const updatedFlashCardSet = await flashcardSet.save();
 
     return {
       success: true,
       statusCode: STATUS_CODES.OK,
-      message: `Flashcard ${card.isStarred ? "starred" : "unstarred"}`,
-      data: updatedFlashCardSet.toObject() as FlashcardEntity,
+      message: `Flashcard ${isStarred ? "starred" : "unstarred"}`,
+      data,
     };
   };
 
@@ -211,6 +209,49 @@ class FlashcardRepository {
     const flashcardSet = await Flashcard.create(payload);
     return flashcardSet.toObject() as FlashcardEntity;
   };
+
+  /** Adds a new card to a set. Null when the user has no such set */
+  public addCard = async (
+    setId: string,
+    userId: string,
+    card: CardInput
+  ): Promise<FlashcardEntity | null> =>
+    Flashcard.findOneAndUpdate(
+      { _id: setId, userId },
+      { $push: { cards: card } },
+      { new: true }
+    ).lean();
+
+  /** Changes what a card says. Its reviews, star and topic stay as they were */
+  public updateCard = async (
+    setId: string,
+    cardId: string,
+    userId: string,
+    { question, answer, difficulty }: CardInput
+  ): Promise<FlashcardEntity | null> =>
+    Flashcard.findOneAndUpdate(
+      { _id: setId, userId, "cards._id": cardId },
+      {
+        $set: {
+          "cards.$.question": question,
+          "cards.$.answer": answer,
+          ...(difficulty && { "cards.$.difficulty": difficulty }),
+        },
+      },
+      { new: true }
+    ).lean();
+
+  /** Deletes one card. The set stays, even without cards */
+  public deleteCard = async (
+    setId: string,
+    cardId: string,
+    userId: string
+  ): Promise<FlashcardEntity | null> =>
+    Flashcard.findOneAndUpdate(
+      { _id: setId, userId, "cards._id": cardId },
+      { $pull: { cards: { _id: cardId } } },
+      { new: true }
+    ).lean();
 
   /** How many flashcard sets each of a user's documents has, by document id */
   public countByDocument = async (
