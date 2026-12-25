@@ -20,6 +20,17 @@ import documentStorageService, {
 } from "./documentStorage.service";
 import mongoose from "mongoose";
 
+const DOWNLOAD_TIMEOUT_MS = 60_000;
+
+const downloadFile = async (url: string): Promise<Buffer> => {
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+  });
+  if (!response.ok)
+    throw new Error(`Could not download the PDF: ${response.status}`);
+  return Buffer.from(await response.arrayBuffer());
+};
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
@@ -77,6 +88,30 @@ class DocumentService {
     } catch (error) {
       throw error;
     }
+  };
+
+  /** Answers right away; the PDF is read in the background, as after an upload */
+  public retryDocument = async (id: string, userId: string) => {
+    const startedAt = new Date();
+    const document = await documentRepository.claimForRetry(
+      id,
+      userId,
+      startedAt
+    );
+    if (!document)
+      return {
+        success: false,
+        statusCode: STATUS_CODES.NOT_FOUND,
+        message: "Document not found or cannot be processed again",
+      };
+
+    void this.processPDF(id, startedAt, () => downloadFile(document.filePath));
+
+    return {
+      success: true,
+      statusCode: STATUS_CODES.OK,
+      message: "Processing the document again",
+    };
   };
 
   /** Reads the PDF and saves the result. Never throws, so it can run alone. */

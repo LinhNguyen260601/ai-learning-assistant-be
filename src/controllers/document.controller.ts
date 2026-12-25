@@ -34,6 +34,14 @@ class DocumentController {
     res.status(response.statusCode).json(response);
   });
 
+  public retryDocument = tryCatch(async (req: Request, res: Response) => {
+    const response = await documentService.retryDocument(
+      req.params.id,
+      req.user?._id as string
+    );
+    res.status(response.statusCode).json(response);
+  });
+
   public deleteDocument = tryCatch(async (req: Request, res: Response) => {
     const response = await documentService.deleteDocument(
       req.params.id,

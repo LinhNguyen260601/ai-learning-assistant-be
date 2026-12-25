@@ -99,3 +99,56 @@ test("the list shows a stuck document as failed", async () => {
   const { data } = await documentService.getDocuments(ID);
   assert.equal(data!.documents[0]!.status, DocumentStatus.FAILED);
 });
+
+const retry = async (download: () => Promise<Response>) => {
+  const claim = mock.method(documentRepository, "claimForRetry", (async () => ({
+    filePath: "https://cdn/a.pdf",
+  })) as never);
+  const fetchFile = mock.method(globalThis, "fetch", download as never);
+  const finished = waitForFinish();
+  const response = await documentService.retryDocument(ID, ID);
+  return { claim, fetchFile, response, finished: await finished };
+};
+
+test("a retry reads the stored PDF again", async () => {
+  mockIndex();
+  const { claim, fetchFile, response, finished } = await retry(
+    async () => new Response(new Uint8Array(makePdf("Cells divide")))
+  );
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.message, "Processing the document again");
+  assert.equal(fetchFile.mock.calls[0]!.arguments[0], "https://cdn/a.pdf");
+  assert.equal(finished.startedAt, claim.mock.calls[0]!.arguments[2]);
+  assert.equal(finished.payload.status, DocumentStatus.READY);
+});
+
+test("a retry fails again when the stored PDF cannot be downloaded", async () => {
+  const downloads = [
+    async () => new Response("gone", { status: 404 }),
+    async () => {
+      throw new Error("offline");
+    },
+  ];
+  for (const download of downloads) {
+    const { response, finished } = await retry(download);
+    assert.equal(response.statusCode, 200);
+    assert.equal(finished.payload.status, DocumentStatus.FAILED);
+    assert.equal(finished.payload.failureReason, FailureReason.UNREADABLE);
+    mock.restoreAll();
+    mock.method(console, "error", () => {});
+  }
+});
+
+test("refuses a retry when the document cannot be claimed", async () => {
+  mock.method(documentRepository, "claimForRetry", (async () => null) as never);
+  const fetchFile = mock.method(globalThis, "fetch", (async () => {
+    throw new Error("must not download");
+  }) as never);
+  const response = await documentService.retryDocument(ID, ID);
+  assert.equal(response.statusCode, 404);
+  assert.equal(
+    response.message,
+    "Document not found or cannot be processed again"
+  );
+  assert.equal(fetchFile.mock.callCount(), 0);
+});

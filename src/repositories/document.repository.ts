@@ -1,6 +1,7 @@
 import mongoose, { Document, Types } from "mongoose";
 import { Document as DocumentModel } from "../models";
-import type { DocumentEntity } from "../types";
+import { DocumentStatus, FailureReason, type DocumentEntity } from "../types";
+import { STUCK_AFTER_MS } from "../utils/documentStatus";
 import type { Chunk } from "../utils/textChunker";
 
 class DocumentRepository {
@@ -116,6 +117,47 @@ class DocumentRepository {
       { _id: documentId, processingStartedAt: startedAt },
       payload
     );
+  };
+
+  /**
+   * Starts a new run for a failed or stuck document. Checking and updating in
+   * one step lets only the first of two clicks through.
+   */
+  public claimForRetry = async (
+    documentId: string,
+    userId: string,
+    now: Date
+  ): Promise<{ filePath: string } | null> => {
+    const stuckBefore = new Date(now.getTime() - STUCK_AFTER_MS);
+    return await DocumentModel.findOneAndUpdate(
+      {
+        _id: documentId,
+        userId: new mongoose.Types.ObjectId(userId),
+        $or: [
+          {
+            status: DocumentStatus.FAILED,
+            failureReason: { $ne: FailureReason.NO_TEXT },
+          },
+          {
+            status: DocumentStatus.PROCESSING,
+            processingStartedAt: { $lt: stuckBefore },
+          },
+          // Saved before start times were kept
+          {
+            status: DocumentStatus.PROCESSING,
+            processingStartedAt: null,
+            uploadDate: { $lt: stuckBefore },
+          },
+        ],
+      },
+      {
+        $set: { status: DocumentStatus.PROCESSING, processingStartedAt: now },
+        $unset: { failureReason: 1 },
+      },
+      { new: true }
+    )
+      .select("filePath")
+      .lean();
   };
 
   public getTotalDocuments = async (userId: string): Promise<number> => {

@@ -14,6 +14,7 @@ documentRouter.post(
 );
 documentRouter.get("/", documentController.getDocuments);
 documentRouter.get("/:id", documentController.getDocument);
+documentRouter.post("/:id/retry", documentController.retryDocument);
 documentRouter.delete("/:id", documentController.deleteDocument);
 
 export default documentRouter;
